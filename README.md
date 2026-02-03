@@ -26,33 +26,14 @@ See [`example_usage.py`](examples/example_usage.py) for complete examples.
 
 ## Documentation
 
-📖 **Start here:**
+**Start here:**
 - **[QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md)** - API reference and usage guide
 - **[example_usage.py](examples/example_usage.py)** - Working code examples
 
-🔧 **For developers:**
+**For developers:**
 - **[ARCHITECTURE.txt](ARCHITECTURE.txt)** - Visual architecture diagram
 - **[CHECKLIST.md](CHECKLIST.md)** - Completion checklist
 
-
-## Original Description
-
-SpotlessTxSim simulates spatial transcriptomics data at the transcript level.
-
-Useful for:
-- Analyzing segmentation methods
-- Benchmarking algorithms
-- Understanding spatial patterns
-- Testing segmentation-free approaches
-
-### Current Notebooks
-
-1. `10_Ideal_Case_simulation.ipynb`: Generate counts and spatial locations
-2. `11_Simulation_visualization.ipynb`: Visualize simulation results
-
-**Note:** Old notebooks may require updates to use the new API. See migration guide in [REFACTORING.md](REFACTORING.md).
-
----
 
 ## Installation
 
@@ -66,8 +47,8 @@ Optional dependencies:
 # For SpatialData export
 pip install spatialdata
 
-# For visualization
-pip install matplotlib seaborn
+# For UMAP visualization
+pip install scanpy
 ```
 
 ---
@@ -202,19 +183,4 @@ See [LICENSE](LICENSE) file for details.
 
 - 📖 Documentation: See markdown files in this directory
 - 🐛 Issues: [Create an issue](https://github.com/yourusername/SpotlessTxSim/issues)
-- 💬 Questions: See [QUICK_REFERENCE.md](QUICK_REFERENCE.md) for common patterns
-
----
-
-## Acknowledgments
-
-Built on top of:
-- `shapely` for geometric operations
-- `geopandas` for spatial data
-- `torch` for probability distributions
-- `scipy` for graph algorithms
-- `spatialdata` for modern spatial omics format (optional)
-
----
-
-**Ready to use!** See [QUICK_REFERENCE.md](QUICK_REFERENCE.md) to get started.
+- 💬 Questions: See [QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) for common patterns
