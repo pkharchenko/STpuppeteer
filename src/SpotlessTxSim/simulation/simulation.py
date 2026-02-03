@@ -1,0 +1,645 @@
+"""
+Main simulation orchestrator for SpotlessTxSim.
+
+This module provides the high-level SpotlessSimulator class that coordinates
+all aspects of spatial transcriptomics simulation by delegating to specialized
+modules.
+"""
+
+from __future__ import annotations
+from typing import Optional, List, Dict, Any
+import numpy as np
+import pandas as pd
+import geopandas as gpd
+from pathlib import Path
+from shapely.geometry import Polygon
+
+from .config import SimulationConfig
+from .cells import (
+    generate_nuc_polygons,
+    nuclei_to_cells_voronoi,
+    generate_celltypes
+)
+from .geometry import select_largest_components
+from .gene_params import generate_gene_parameters, sample_nb_counts
+from .transcripts import (
+    counts_to_transcript_df,
+    sample_points_in_polygon,
+    sample_points_outside_polygon,
+    points_within_polygon
+)
+from .io import save_as_spatialdata, save_simulation_simple, load_simulation_simple
+from .formats import save_xenium_format
+
+
+class SpotlessSimulator:
+    """
+    Spatial transcriptomics simulator with NB expression and spatial leakage.
+    
+    This class orchestrates the simulation workflow:
+    1. Generate or use provided nucleus polygons
+    2. Select connected components
+    3. Generate cell geometries via Voronoi
+    4. Assign cell types
+    5. Sample gene parameters
+    6. Simulate transcript counts
+    7. Simulate transcript locations with leakage
+    
+    Attributes
+    ----------
+    cfg : SimulationConfig
+        Simulation configuration
+    nuc_polygons : list of Polygon or None
+        Nucleus polygons (generated or provided)
+    cell_indices : ndarray or None
+        Indices of selected cells
+    cell_gdf : GeoDataFrame or None
+        Cell data with geometries and metadata
+    gpar_df : DataFrame or None
+        Gene parameters (mu, theta per celltype)
+    count_array : ndarray or None
+        Transcript count matrix (n_cells, n_genes)
+    trs_df : DataFrame or None
+        Transcript locations and assignments
+        
+    Examples
+    --------
+    >>> from SpotlessTxSim.simulation import SimulationConfig, SpotlessSimulator
+    >>> 
+    >>> # Configure simulation
+    >>> config = SimulationConfig(
+    ...     n_cells=100,
+    ...     n_celltype=3,
+    ...     n_genes=300,
+    ...     seed=42
+    ... )
+    >>> 
+    >>> # Run simulation
+    >>> sim = SpotlessSimulator(config)
+    >>> sim.run_full_simulation()
+    >>> 
+    >>> # Access results
+    >>> print(sim.cell_gdf.head())
+    >>> print(sim.trs_df.head())
+    >>> 
+    >>> # Save results
+    >>> sim.save_spatialdata("simulation_output.zarr")
+    """
+    
+    def __init__(
+        self,
+        config: SimulationConfig,
+        nuc_polygons: Optional[List[Polygon]] = None
+    ):
+        """
+        Initialize simulator.
+        
+        Parameters
+        ----------
+        config : SimulationConfig
+            Simulation configuration object
+        nuc_polygons : list of Polygon, optional
+            Pre-generated nucleus polygons. If None, will be generated.
+        """
+        self.cfg = config
+        self.nuc_polygons = nuc_polygons
+        
+        # Results (populated by simulation methods)
+        self.cell_indices: Optional[np.ndarray] = None
+        self.cell_gdf: Optional[gpd.GeoDataFrame] = None
+        self.gpar_df: Optional[pd.DataFrame] = None
+        self.count_array: Optional[np.ndarray] = None
+        self.trs_df: Optional[pd.DataFrame] = None
+    
+    def generate_gene_parameters(self, inplace: bool = True) -> Optional[pd.DataFrame]:
+        """
+        Generate gene-wise parameters (mu, theta) for all celltypes.
+        
+        Parameters
+        ----------
+        inplace : bool
+            If True, store result in self.gpar_df and return None.
+            If False, return DataFrame without storing.
+            
+        Returns
+        -------
+        pd.DataFrame or None
+            Gene parameter table if inplace=False
+        """
+        gpar_df = generate_gene_parameters(
+            n_genes=self.cfg.n_genes,
+            n_markers=self.cfg.n_markers,
+            marker_mu=self.cfg.marker_mu,
+            marker_cv=self.cfg.marker_cv,
+            silence_mu=self.cfg.silence_mu,
+            silence_cv=self.cfg.silence_cv,
+            theta_alpha=self.cfg.theta_alpha,
+            theta_rate=self.cfg.theta_rate,
+        )
+        
+        if inplace:
+            self.gpar_df = gpar_df
+            return None
+        return gpar_df
+    
+    def initialize_cells(self, inplace: bool = True) -> Optional[gpd.GeoDataFrame]:
+        """
+        Initialize cell geometries and metadata.
+        
+        This method:
+        1. Generates or uses provided nucleus polygons
+        2. Selects largest connected components
+        3. Creates cell polygons via Voronoi
+        4. Assigns cell types
+        5. Computes scale factors
+        
+        Parameters
+        ----------
+        inplace : bool
+            If True, store result in self.cell_gdf and return None.
+            If False, return GeoDataFrame without storing.
+            
+        Returns
+        -------
+        gpd.GeoDataFrame or None
+            Cell data if inplace=False
+            
+        Raises
+        ------
+        ValueError
+            If provided polygons are invalid
+        """
+        # Generate or validate nucleus polygons
+        if self.nuc_polygons is None:
+            self.nuc_polygons = generate_nuc_polygons(
+                n_cells=int(self.cfg.n_cells * 1.5),  # Generate extra for selection
+                spacing=self.cfg.buffer_radius,
+                seed=self.cfg.seed
+            )
+        else:
+            if not self._validate_polygon_list(self.nuc_polygons):
+                raise ValueError(
+                    "nuc_polygons must be a list of shapely Polygon objects"
+                )
+        
+        # Select connected components
+        self.cell_indices, selected_polygons = select_largest_components(
+            polygons=self.nuc_polygons,
+            radius=self.cfg.buffer_radius,
+            n_required=self.cfg.n_cells,
+            seed=self.cfg.seed
+        )
+        
+        self.nuc_polygons = selected_polygons
+        
+        # Generate cell polygons
+        nuc_gs = gpd.GeoSeries(self.nuc_polygons)
+        cell_polygons = gpd.GeoSeries(
+            nuclei_to_cells_voronoi(self.nuc_polygons, d_cell=self.cfg.d_cell)
+        )
+        
+        # Assign cell types
+        celltypes = generate_celltypes(
+            n_cells=self.cfg.n_cells,
+            ct_def=self.cfg.celltype_def,
+            seed=self.cfg.seed
+        )
+        
+        # Build GeoDataFrame
+        cell_gdf = gpd.GeoDataFrame({
+            "cell_id": [f"cell_{i}" for i in range(1, self.cfg.n_cells + 1)],
+            "celltype": celltypes,
+            "centroid_x": nuc_gs.centroid.x,
+            "centroid_y": nuc_gs.centroid.y,
+            "nucleus_geometry": nuc_gs,
+            "nucleus_area": nuc_gs.area,
+            "cell_geometry": cell_polygons,
+            "cell_area": cell_polygons.area,
+        }, geometry="nucleus_geometry")
+        
+        # Compute size scale factors (within celltype normalization)
+        cell_gdf["scale"] = (
+            cell_gdf["cell_area"] /
+            cell_gdf.groupby("celltype")["cell_area"].transform("mean")
+        )
+        
+        cell_gdf["nuc_scale"] = (
+            cell_gdf["nucleus_area"] /
+            cell_gdf.groupby("celltype")["nucleus_area"].transform("mean")
+        )
+        
+        if inplace:
+            self.cell_gdf = cell_gdf
+            return None
+        return cell_gdf
+    
+    def simulate_counts(self, inplace: bool = True) -> Optional[np.ndarray]:
+        """
+        Simulate transcript counts from negative binomial distribution.
+        
+        Requires that cell_gdf and gpar_df have been initialized.
+        
+        Parameters
+        ----------
+        inplace : bool
+            If True, store result in self.count_array and return None.
+            If False, return array without storing.
+            
+        Returns
+        -------
+        ndarray or None
+            Count matrix (n_cells, n_genes) if inplace=False
+            
+        Raises
+        ------
+        RuntimeError
+            If cell_gdf or gpar_df not initialized
+        """
+        if self.cell_gdf is None:
+            raise RuntimeError("Must run initialize_cells() first")
+        if self.gpar_df is None:
+            raise RuntimeError("Must run generate_gene_parameters() first")
+        
+        count_array = sample_nb_counts(
+            gpar_df=self.gpar_df,
+            cell_gdf=self.cell_gdf,
+            celltype_col="celltype",
+            scale_col="scale",
+            celltypes=self.cfg.celltype_names,
+            seed=self.cfg.seed
+        )
+        
+        if inplace:
+            self.count_array = count_array
+            return None
+        return count_array
+    
+    def simulate_transcript_locations(
+        self,
+        leak_dist_factor: Optional[float] = None,
+        inplace: bool = True
+    ) -> Optional[pd.DataFrame]:
+        """
+        Simulate spatial locations of transcripts with optional leakage.
+        
+        For each transcript:
+        1. Sample location within cell polygon
+        2. With probability p_leak, relocate outside cell (within radius)
+        3. Record whether it overlaps nucleus
+        
+        Parameters
+        ----------
+        leak_dist_factor : float, optional
+            Multiplier for max leakage distance. If None, uses cfg.leak_dist_factor.
+        inplace : bool
+            If True, store result in self.trs_df and return None.
+            If False, return DataFrame without storing.
+            
+        Returns
+        -------
+        pd.DataFrame or None
+            Transcript data if inplace=False
+            
+        Raises
+        ------
+        RuntimeError
+            If count_array or cell_gdf not initialized
+        """
+        if self.count_array is None:
+            raise RuntimeError("Must run simulate_counts() first")
+        if self.cell_gdf is None:
+            raise RuntimeError("Must run initialize_cells() first")
+        
+        if leak_dist_factor is None:
+            leak_dist_factor = self.cfg.leak_dist_factor
+        
+        rng = np.random.default_rng(self.cfg.seed)
+        
+        # Convert counts to transcript list
+        trs_df = counts_to_transcript_df(
+            counts=self.count_array,
+            cell_ids=self.cell_gdf["cell_id"],
+            gene_ids=self.gpar_df["feature_name"],
+            prefix="tr_"
+        )
+        
+        if len(trs_df) == 0:
+            # No transcripts
+            trs_df["x_location"] = []
+            trs_df["y_location"] = []
+            trs_df["z_location"] = []
+            trs_df["overlaps_nucleus"] = []
+            trs_df["is_leaked"] = []
+            trs_df["celltype_sim"] = []
+            
+            if inplace:
+                self.trs_df = trs_df
+                return None
+            return trs_df
+        
+        # Lookup table for geometries
+        lut = self.cell_gdf.set_index("cell_id")[
+            ["cell_geometry", "nucleus_geometry", "celltype"]
+        ]
+        
+        n_tr = len(trs_df)
+        x = np.empty(n_tr, float)
+        y = np.empty(n_tr, float)
+        z = rng.uniform(0, 1, size=n_tr)
+        overlaps_nuc = np.empty(n_tr, bool)
+        is_leaked = np.zeros(n_tr, dtype=bool)
+        
+        # Process each cell's transcripts
+        for cell_id, idx in trs_df.groupby("cell_id", sort=False).indices.items():
+            row = lut.loc[cell_id]
+            cell_poly = row["cell_geometry"]
+            nuc_poly = row["nucleus_geometry"]
+            celltype = row["celltype"]
+            
+            # Get leakage probability
+            p_leak = float(self.cfg.leakage_by_celltype.get(celltype, 0.0))
+            p_leak = np.clip(p_leak, 0.0, 1.0)
+            
+            n_pts = len(idx)
+            
+            # Sample inside cell
+            xs, ys = sample_points_in_polygon(cell_poly, n_pts, rng)
+            in_nuc = points_within_polygon(xs, ys, nuc_poly)
+            
+            # Handle leakage
+            if p_leak > 0:
+                leak_mask = rng.random(n_pts) < p_leak
+                n_leak = int(leak_mask.sum())
+                
+                if n_leak > 0:
+                    # Compute max leakage distance
+                    cell_area = float(cell_poly.area)
+                    r_eff = np.sqrt(cell_area / np.pi)
+                    max_dist = leak_dist_factor * r_eff
+                    
+                    # Sample outside cell
+                    xs_out, ys_out = sample_points_outside_polygon(
+                        poly=cell_poly,
+                        n_points=n_leak,
+                        rng=rng,
+                        max_dist=max_dist
+                    )
+                    
+                    xs[leak_mask] = xs_out
+                    ys[leak_mask] = ys_out
+                    in_nuc[leak_mask] = False
+                    
+                    is_leaked[idx] = leak_mask
+            
+            x[idx] = xs
+            y[idx] = ys
+            overlaps_nuc[idx] = in_nuc
+        
+        # Assign coordinates
+        trs_df["x_location"] = x
+        trs_df["y_location"] = y
+        trs_df["z_location"] = z
+        trs_df["overlaps_nucleus"] = overlaps_nuc.astype(np.int8)
+        trs_df["is_leaked"] = is_leaked.astype(np.int8)
+        
+        # Add celltype annotation
+        trs_df = trs_df.merge(
+            self.cell_gdf[["cell_id", "celltype"]],
+            on="cell_id",
+            how="left"
+        ).rename(columns={"celltype": "celltype_sim"})
+        
+        if inplace:
+            self.trs_df = trs_df
+            return None
+        return trs_df
+    
+    def run_full_simulation(self) -> None:
+        """
+        Run complete simulation pipeline.
+        
+        Executes all steps in order:
+        1. Generate gene parameters
+        2. Initialize cells
+        3. Simulate counts
+        4. Simulate transcript locations
+        """
+        print("Generating gene parameters...")
+        self.generate_gene_parameters()
+        
+        print("Initializing cells...")
+        self.initialize_cells()
+        
+        print("Simulating transcript counts...")
+        self.simulate_counts()
+        
+        print("Simulating transcript locations...")
+        self.simulate_transcript_locations()
+        
+        print("Simulation complete!")
+        print(f"  Cells: {len(self.cell_gdf)}")
+        print(f"  Genes: {len(self.gpar_df)}")
+        print(f"  Transcripts: {len(self.trs_df)}")
+    
+    def save_spatialdata(
+        self,
+        out_path: str | Path,
+        overwrite: bool = True,
+        **kwargs
+    ) -> Any:
+        """
+        Save simulation as SpatialData.
+        
+        Parameters
+        ----------
+        out_path : str or Path
+            Output path for Zarr store
+        overwrite : bool
+            Whether to overwrite existing data
+        **kwargs
+            Additional arguments passed to save_as_spatialdata
+            
+        Returns
+        -------
+        SpatialData
+            Created SpatialData object
+        """
+        if self.cell_gdf is None or self.trs_df is None:
+            raise RuntimeError("Simulation not complete. Run run_full_simulation() first.")
+        
+        return save_as_spatialdata(
+            cell_gdf=self.cell_gdf,
+            trs_df=self.trs_df,
+            gpar_df=self.gpar_df,
+            count_array=self.count_array,
+            out_path=out_path,
+            overwrite=overwrite,
+            **kwargs
+        )
+    
+    def save_simple(
+        self,
+        out_dir: str | Path,
+        prefix: str = "simulation"
+    ) -> Dict[str, Path]:
+        """
+        Save simulation as standard file formats.
+        
+        Parameters
+        ----------
+        out_dir : str or Path
+            Output directory
+        prefix : str
+            Filename prefix
+            
+        Returns
+        -------
+        dict
+            Paths to saved files
+        """
+        if self.cell_gdf is None or self.trs_df is None:
+            raise RuntimeError("Simulation not complete. Run run_full_simulation() first.")
+        
+        return save_simulation_simple(
+            cell_gdf=self.cell_gdf,
+            trs_df=self.trs_df,
+            gpar_df=self.gpar_df,
+            count_array=self.count_array,
+            out_dir=out_dir,
+            prefix=prefix
+        )
+    
+    def save_xenium(
+        self,
+        out_dir: str | Path,
+        prefix: str = "simulation",
+        add_qv_score: bool = True,
+        save_boundaries: bool = False,
+        **kwargs
+    ) -> Dict[str, Path]:
+        """
+        Save simulation in 10x Xenium format.
+        
+        Creates files compatible with 10x Xenium analysis software:
+        - transcripts.parquet
+        - cells.parquet
+        - cell_feature_matrix.parquet
+        - gene_metadata.parquet
+        
+        Parameters
+        ----------
+        out_dir : str or Path
+            Output directory
+        prefix : str
+            File prefix (e.g., "simulation" → "simulation_transcripts.parquet")
+        add_qv_score : bool
+            Whether to add quality scores to transcripts (default: True)
+        save_boundaries : bool
+            Whether to save cell boundaries as parquet (default: False)
+        **kwargs
+            Additional arguments passed to save_xenium_format
+            
+        Returns
+        -------
+        dict
+            Paths to saved files
+            
+        Examples
+        --------
+        >>> sim.run_full_simulation()
+        >>> paths = sim.save_xenium("output_dir/")
+        >>> # Creates: output_dir/simulation_transcripts.parquet
+        >>> #          output_dir/simulation_cells.parquet
+        >>> #          output_dir/simulation_cell_feature_matrix.parquet
+        >>> #          output_dir/simulation_gene_metadata.parquet
+        """
+        if self.cell_gdf is None or self.trs_df is None:
+            raise RuntimeError("Simulation not complete. Run run_full_simulation() first.")
+        
+        return save_xenium_format(
+            cell_gdf=self.cell_gdf,
+            trs_df=self.trs_df,
+            gpar_df=self.gpar_df,
+            count_array=self.count_array,
+            out_dir=out_dir,
+            prefix=prefix,
+            add_qv_score=add_qv_score,
+            save_boundaries=save_boundaries,
+            **kwargs
+        )
+    
+    @staticmethod
+    def load_simple(
+        in_dir: str | Path,
+        prefix: str = "simulation"
+    ) -> Dict[str, Any]:
+        """
+        Load simulation saved with save_simple.
+        
+        Parameters
+        ----------
+        in_dir : str or Path
+            Input directory
+        prefix : str
+            Filename prefix
+            
+        Returns
+        -------
+        dict
+            Loaded data: cell_gdf, trs_df, gpar_df, count_array
+        """
+        return load_simulation_simple(in_dir, prefix)
+    
+    @staticmethod
+    def _validate_polygon_list(obj) -> bool:
+        """Check if object is a list of Polygon instances."""
+        return (
+            isinstance(obj, list)
+            and len(obj) > 0
+            and all(isinstance(g, Polygon) for g in obj)
+        )
+    
+    def summary(self) -> str:
+        """
+        Generate a summary of the simulation state.
+        
+        Returns
+        -------
+        str
+            readable summary containing all parameters and output status
+        """
+        lines = [
+            "=" * 60,
+            "SpotlessSimulator Summary",
+            "=" * 60,
+            "",
+            "Configuration:",
+            f"  Seed: {self.cfg.seed}",
+            f"  Cells: {self.cfg.n_cells}",
+            f"  Cell types: {self.cfg.n_celltype}",
+            f"  Genes: {self.cfg.n_genes}",
+            "",
+            "Simulation State:",
+            f"  Gene parameters: {'✓' if self.gpar_df is not None else '✗'}",
+            f"  Cell geometries: {'✓' if self.cell_gdf is not None else '✗'}",
+            f"  Transcript counts: {'✓' if self.count_array is not None else '✗'}",
+            f"  Transcript locations: {'✓' if self.trs_df is not None else '✗'}",
+        ]
+        
+        if self.trs_df is not None:
+            n_leaked = self.trs_df["is_leaked"].sum()
+            pct_leaked = 100 * n_leaked / len(self.trs_df)
+            lines.extend([
+                "",
+                "Results:",
+                f"  Total transcripts: {len(self.trs_df):,}",
+                f"  Leaked transcripts: {n_leaked:,} ({pct_leaked:.1f}%)",
+            ])
+        
+        lines.append("=" * 60)
+        return "\n".join(lines)
+    
+    def __repr__(self) -> str:
+        """Concise representation."""
+        status = "complete" if self.trs_df is not None else "incomplete"
+        return f"SpotlessSimulator(cells={self.cfg.n_cells}, genes={self.cfg.n_genes}, status={status})"

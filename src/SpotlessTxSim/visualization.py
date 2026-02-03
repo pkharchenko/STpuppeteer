@@ -1,55 +1,8 @@
 import numpy as np
 import pandas as pd
-import scanpy as sc
+#import scanpy as sc
 import matplotlib.pyplot as plt
 import seaborn as sns
-
-def get_umap(adata):
-    """
-    Perform total count normalization, log1p transformation, PCA,
-    neighbor graph construction, and UMAP dimensionality reduction
-    on an AnnData object.
-
-    Parameters
-    ----------
-    adata : anndata.AnnData
-        The annotated data matrix.
-
-    Returns
-    -------
-    anndata.AnnData
-        The annotated data matrix with 'X_pca', 'X_umap' and neighbor graph updated.
-    """
-    # Data is modified in-place, but we return it for convenience/chaining
-    sc.pp.normalize_total(adata)
-    sc.pp.log1p(adata)
-    
-    # Basic standard pipeline
-    # Note: notebook used defaults for normalization/log1p but specific params for neighbors
-    sc.tl.pca(adata)
-    sc.pp.neighbors(adata, n_neighbors=20, n_pcs=30)
-    sc.tl.umap(adata)
-    
-    return adata
-
-def plot_umap(adata, color=None, title=None, ax=None, **kwargs):
-    """
-    Wrapper for scanpy.pl.umap.
-
-    Parameters
-    ----------
-    adata : anndata.AnnData
-        Annotated data matrix.
-    color : str or list of str, optional
-        Keys for annotations of observations/cells or variables/genes.
-    title : str, optional
-        Title for the plot.
-    ax : matplotlib.axes.Axes, optional
-        A matplotlib axes object to plot onto.
-    **kwargs
-        Additional arguments passed to sc.pl.umap.
-    """
-    sc.pl.umap(adata, color=color, title=title, ax=ax, **kwargs)
 
 def calculate_reassignment_percentage(cells_df, initial_col, final_col):
     """
