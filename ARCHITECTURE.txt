@@ -1,0 +1,177 @@
+# SpotlessTxSim Architecture
+
+```
+┌───────────────────────────────────────────────────────────────────────────┐
+│                        USER INTERFACE                                     │
+│                                                                           │
+│  from SpotlessTxSim.simulation import SimulationConfig, SpotlessSimulator │
+│                                                                           │
+│  config = SimulationConfig(n_cells=100, n_genes=300, seed=42)             │
+│  sim = SpotlessSimulator(config)                                          │
+│  sim.run_full_simulation()                                                │
+└───────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                    SpotlessSimulator (Orchestrator)                    │
+│                         simulation.py                                  │
+│                                                                        │
+│  Methods:                                                              │
+│  ┌─────────────────────────────────────────────────────────────┐       │
+│  │ run_full_simulation()                                       │       │
+│  │   ├─► generate_gene_parameters()                            │       │
+│  │   ├─► initialize_cells()                                    │       │
+│  │   ├─► simulate_counts()                                     │       │
+│  │   └─► simulate_transcript_locations()                       │       │
+│  └─────────────────────────────────────────────────────────────┘       │
+│                                                                        │
+│  Attributes:                                                           │
+│    • cfg: SimulationConfig                                             │
+│    • gpar_df: Gene parameters                                          │
+│    • cell_gdf: Cell geometries                                         │
+│    • count_array: Count matrix                                         │
+│    • trs_df: Transcript locations                                      │
+└────────────────────────────────────────────────────────────────────────┘
+            │           │           │           │           │
+            ▼           ▼           ▼           ▼           ▼
+┌──────────┬───────────┬───────────┬───────────┬───────────┬──────────┐
+│          │           │           │           │           │          │
+│ config   │  cells    │ geometry  │gene_params│transcripts│   io     │
+│  .py     │   .py     │   .py     │   .py     │   .py     │  .py     │
+│          │           │           │           │           │          │
+├──────────┼───────────┼───────────┼───────────┼───────────┼──────────┤
+│          │           │           │           │           │          │
+│Simulation│generate_  │find_      │generate_  │counts_to_ │save_as_  │
+│Config    │nuc_       │polygon_   │gene_      │transcript_│spatialdata
+│          │polygons() │neighbors()│parameters()│df()       │()        │
+│validate  │           │           │           │           │          │
+│normalize │nuclei_to_ │select_    │sample_nb_ │sample_    │save_     │
+│convert   │cells_     │largest_   │counts()   │points_in_ │simulation_
+│          │voronoi()  │components()│           │polygon()  │simple()  │
+│summary() │           │           │           │           │          │
+│to_dict() │generate_  │compute_   │           │sample_    │load_     │
+│          │celltypes()│connectivity│          │points_    │simulation_
+│          │           │stats()    │           │outside_   │simple()  │
+│          │           │           │           │polygon()  │          │
+└──────────┴───────────┴───────────┴───────────┴───────────┴──────────┘
+                                    │
+                                    ▼
+                            ┌───────────────┐
+                            │   priors.py   │
+                            ├───────────────┤
+                            │ get_marker_   │
+                            │ gamma_prior() │
+                            │               │
+                            │ get_silence_  │
+                            │ gamma_prior() │
+                            │               │
+                            │ get_theta_    │
+                            │ gamma_prior() │
+                            └───────────────┘
+
+
+DATA FLOW
+═════════
+
+1. Configuration
+   ┌────────────────┐
+   │ SimulationConfig│
+   │ • Validates    │
+   │ • Normalizes   │
+   │ • Defaults     │
+   └────────────────┘
+          │
+          ▼
+2. Gene Parameters
+   ┌────────────────┐
+   │ Gene Params    │
+   │ • Sample μ, θ  │
+   │ • Per celltype │
+   └────────────────┘
+          │
+          ▼
+3. Cell Geometry
+   ┌────────────────┐
+   │ Cells          │
+   │ • Nuclei       │
+   │ • Cells        │
+   │ • Cell types   │
+   └────────────────┘
+          │
+          ▼
+4. Counts
+   ┌────────────────┐
+   │ Count Matrix   │
+   │ • NB sampling  │
+   │ • (C × G)      │
+   └────────────────┘
+          │
+          ▼
+5. Locations
+   ┌────────────────┐
+   │ Transcripts    │
+   │ • Coordinates  │
+   │ • Leakage      │
+   └────────────────┘
+          │
+          ▼
+6. Output
+   ┌────────────────┐
+   │ Save Results   │
+   │ • SpatialData  │
+   │ • Simple files │
+   └────────────────┘
+
+
+
+USAGE PATTERNS
+══════════════
+
+Quick Start
+───────────
+config = SimulationConfig(n_cells=100, n_genes=300, seed=42)
+sim = SpotlessSimulator(config)
+sim.run_full_simulation()
+sim.save_simple("output/")
+
+Custom Parameters
+────────────────
+config = SimulationConfig(
+    n_celltype=3,
+    n_markers=[100, 80, 60],        # Per celltype
+    leakage_by_celltype=[0.1, 0.15, 0.05],
+    celltype_def={"TypeA": 0.5, "TypeB": 0.3, "TypeC": 0.2}
+)
+
+Step-by-Step
+───────────
+sim = SpotlessSimulator(config)
+sim.generate_gene_parameters()
+sim.initialize_cells()
+sim.simulate_counts()
+sim.simulate_transcript_locations()
+
+Access Results
+─────────────
+print(sim.gpar_df.head())      # Gene parameters
+print(sim.cell_gdf.head())     # Cell data
+print(sim.count_array.shape)   # Count matrix
+print(sim.trs_df.head())       # Transcripts
+
+
+MODULE DEPENDENCIES
+═══════════════════
+
+simulation.py depends on:
+  ├─ config.py
+  ├─ cells.py
+  ├─ geometry.py
+  ├─ gene_params.py
+  │  └─ priors.py
+  ├─ transcripts.py
+  └─ io.py
+
+All modules are independent (except gene_params → priors)
+Can be tested/used separately
+Clear, minimal coupling
+```
