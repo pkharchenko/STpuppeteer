@@ -1,21 +1,25 @@
-# Future TODOs
-### Testing
-- [ ] Create unit tests for each module
-- [ ] Add integration tests for full workflow
-- [ ] Benchmark against original implementation
+# Current progress overview 
 
-### Documentation
-- [ ] Generate API docs with Sphinx
-- [ ] Create tutorial notebook
-- [ ] Add visualization examples
-- [ ] Create troubleshooting guide
+* Expression level: full control on cell type numbers and distribution parameters.
 
-### Extensions
-- [ ] Add 3D support
-- [ ] Add additional priors
-- [ ] Add validation plots
-- [ ] Add batch simulation support
+* Spatial level: No control on cell spatial patterns, just cell numbers. Control on transcript-cell spatial relationship (splitover), but no distributional control. 
 
-### Notebooks
-- [ ] Create best practices notebook
+* Morphological level: No control on cell nucleus/cell control.
 
+# TODO and goal
+
+## Spatial level:
+
+- [ ] Allow for customized spatial patterns (vessel, rings)
+
+- [ ] Allow for spatial pattern feature definition (cell density, etc)
+
+## Morphological level:
+
+- [ ] Feature-controlled cell initiation (elongation, compactness etc)
+
+## Prototype insertion:
+
+- [ ] Niche-like prototype defintion (community with distinct expressional, spatial and morphological features)
+
+- [ ] integration of prototype in simulation background
