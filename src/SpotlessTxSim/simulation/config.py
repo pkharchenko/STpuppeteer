@@ -305,5 +305,81 @@ class SimulationConfig:
         )
 
 
+@dataclass
+class MorphologySpec:
+    """Morphological parameters for a cell population."""
+    mean_area: float = 50.0
+    cv_area: float = 0.3
+    elongation: float = 1.0
+    boundary_noise_apt: float = 0.1
+    n_vertices: int = 12
+    orientation_mode: str = "random"        # "random", "radial", "tangential", "aligned"
+    orientation_noise: float = 0.1          # std in radians
+    orientation_axis: Optional[float] = None  # for "aligned" mode only
+
+
+@dataclass  
+class PrototypeSpec:
+    """
+    Template for one spatial pattern within a prototype scene.
+    No position — that is assigned at instantiation time.
+    """
+    pattern: str                            # "cluster", "ring", "chain"
+    pattern_params: Dict[str, Any]          # pattern-specific params e.g. radius, inner_radius
+    cell_type_composition: Dict[str, float] # e.g. {"tumor": 0.7, "Tcell": 0.3}
+    morphology: MorphologySpec = field(default_factory=MorphologySpec)
+    n_cells: int = 30                       # cells to place for this spec
+    spatial_bias: Optional[Dict[str, Dict]] = None  # e.g. {"tumor": {"offset": (-0.5, 0)}}
+
+    def __post_init__(self):
+        total = sum(self.cell_type_composition.values())
+        if abs(total - 1.0) > 1e-6:
+            raise ValueError(
+                f"cell_type_composition must sum to 1.0, got {total}"
+            )
+        valid_patterns = {"cluster", "ring", "chain"}
+        if self.pattern not in valid_patterns:
+            raise ValueError(f"pattern must be one of {valid_patterns}")
+
+
+@dataclass
+class PrototypeScene:
+    """
+    Groups multiple PrototypeSpecs that share a center and prototype_id.
+    Acts as a template — instantiated many times with different positions.
+    """
+    name: str
+    specs: List[PrototypeSpec]
+
+    # Sampling distributions for instantiation
+    scale_range: tuple = (0.8, 1.2)        # uniform scale factor range
+    orientation_range: tuple = (0, 2 * 3.14159)  # uniform orientation range
+
+    def sample_instance(
+        self,
+        center: np.ndarray,
+        seed: Optional[int] = None
+    ) -> "PrototypeSceneInstance":
+        rng = np.random.default_rng(seed)
+        scale = rng.uniform(*self.scale_range)
+        orientation_offset = rng.uniform(*self.orientation_range)
+        return PrototypeSceneInstance(
+            scene=self,
+            center=center,
+            scale=scale,
+            orientation_offset=orientation_offset,
+            seed=seed
+        )
+
+
+@dataclass
+class PrototypeSceneInstance:
+    """One realization of a PrototypeScene at a specific location."""
+    scene: PrototypeScene
+    center: np.ndarray
+    scale: float = 1.0
+    orientation_offset: float = 0.0
+    seed: Optional[int] = None
+
 # Backward compatibility alias
 SpotlessConfig = SimulationConfig

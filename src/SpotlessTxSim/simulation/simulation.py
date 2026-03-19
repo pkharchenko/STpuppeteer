@@ -16,9 +16,18 @@ from shapely.geometry import Polygon
 
 from .config import SimulationConfig
 from .cells import (
-    generate_nuc_polygons,
-    nuclei_to_cells_voronoi,
     generate_celltypes
+)
+from .morphology import (
+    generate_nuc_polygons,
+    nuclei_to_cells_voronoi
+)
+from .spatial_patterns import (
+    place_cluster,
+    place_chain, 
+    place_ring, 
+    compute_orientations,
+    sample_outside 
 )
 from .geometry import select_largest_components
 from .gene_params import generate_gene_parameters, sample_nb_counts
