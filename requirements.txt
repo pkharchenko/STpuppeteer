@@ -1,0 +1,39 @@
+# ============================================================
+# SpotlessTxSim — fully pinned requirements
+# Python >= 3.8  (3.10+ recommended)
+# Generated: 2026-03-19
+# ============================================================
+
+# --- Core numerical / scientific stack -----------------------
+numpy==1.26.4
+scipy>=1.9         # PoissonDisk requires >= 1.9
+pandas==2.2.2
+
+# --- Geometry (Shapely 2.x required) -------------------------
+# Code uses shapely.voronoi_polygons / total_bounds / STRtree
+# which are Shapely 2.x APIs.
+shapely==2.0.6
+geopandas==0.14.4
+
+# --- Plotting ------------------------------------------------
+matplotlib
+seaborn==0.13.2
+
+# --- Machine learning ----------------------------------------
+scikit-learn==1.5.1
+
+# --- Parquet / Arrow I/O -------------------------------------
+pyarrow==16.1.0
+fastparquet==2024.2.0
+
+# ============================================================
+# Optional — install for SpatialData / AnnData output support
+# (guarded by try/except in simulation/io.py)
+# ============================================================
+# spatialdata==0.1.2
+# anndata==0.10.8
+
+# ============================================================
+# Dev / test
+# ============================================================
+# pytest==8.2.2
