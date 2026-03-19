@@ -1,5 +1,97 @@
 # SpotlessTxSim Architecture
 
+
+SIMULATION WORKFLOW (High-Level)
+═════════════════════════════════════════════════════════════════════════════
+
+  Simulates Spatial Resolved Transcriptomics (SRT) data by combining
+  realistic tissue geometry, gene expression statistics, and spatial
+  placement of individual transcripts.
+
+  ┌───────────────────────────────────────────────────────────────────┐
+  │                       CONFIGURATION                               │
+  │   n_cells, n_genes, n_celltypes, celltype_def, canvas_size,      │
+  │   n_markers, marker_mu, leakage_by_celltype, seed, ...           │
+  └────────────────────────┬──────────────────────────────────────────┘
+                           │
+           ┌───────────────┴───────────────┐
+           │                               │
+           ▼                               ▼
+  ┌─────────────────────┐       ┌──────────────────────────┐
+  │  STEP 1             │       │  STEP 2                  │
+  │  Gene Parameters    │       │  Tissue Geometry         │
+  │                     │       │                          │
+  │  Per gene, per      │       │  ① Poisson-disk sampling │
+  │  celltype:          │       │     → nucleus centroids  │
+  │                     │       │                          │
+  │  marker  → μ high   │       │  ② Log-normal polygons   │
+  │  hk gene → μ mid    │       │     → nucleus shapes     │
+  │  silent  → μ low    │       │                          │
+  │                     │       │  ③ Voronoi tessellation  │
+  │  θ ~ Gamma prior    │       │     → cell boundaries    │
+  │  (overdispersion)   │       │                          │
+  │                     │       │  ④ Assign cell types     │
+  │  Output:            │       │     + size scale factors │
+  │  (μ_g,ct, θ_g)      │       │                          │
+  └──────────┬──────────┘       └────────────┬─────────────┘
+             │                               │
+             └───────────────┬───────────────┘
+                             │
+                             ▼
+              ┌──────────────────────────────────┐
+              │  STEP 3: Count Simulation        │
+              │                                  │
+              │  For each cell i, gene g:        │
+              │                                  │
+              │    μ_ig = μ_{g,celltype} × scale_i│
+              │    λ_ig ~ Gamma(θ_g, μ_ig / θ_g) │
+              │    count_ig ~ Poisson(λ_ig)      │
+              │                                  │
+              │    ↳ Negative binomial counts    │
+              │    ↳ Count matrix  [C × G]       │
+              └──────────────┬───────────────────┘
+                             │
+                             ▼
+              ┌──────────────────────────────────┐
+              │  STEP 4: Spatial Placement       │
+              │                                  │
+              │  For each transcript:            │
+              │    ① Sample (x, y) in cell poly  │
+              │    ② Bernoulli draw → leaked?    │
+              │       yes → relocate outside     │
+              │       no  → keep inside          │
+              │    ③ Check nucleus overlap       │
+              │    ④ Sample z ∈ [0, 1]           │
+              │                                  │
+              │    ↳ Transcript DataFrame        │
+              │      with ground-truth labels    │
+              └──────────────┬───────────────────┘
+                             │
+                             ▼
+              ┌──────────────────────────────────┐
+              │  OUTPUT                          │
+              │  • SpatialData  (Zarr)           │
+              │  • CSV / Parquet / NPY           │
+              │  • 10x Xenium format             │
+              └──────────────────────────────────┘
+
+
+KEY BIOLOGICAL/TECHNICAL EFFECTS MODELLED
+══════════════════════════════════════════
+
+  Cell morphology:   Realistic nucleus + cytoplasm polygons via Voronoi
+  Cell type mix:     User-specified proportions; prototype spatial patterns
+  Expression noise:  Negative binomial (Gamma-Poisson) with overdispersion θ
+  Size effect:       Count ∝ cell area (scale factor per celltype mean)
+  Transcript leakage: Per-celltype probability; transcript escapes cell boundary
+  Sub-cellular:      Nuclear vs. cytoplasmic location tracked per transcript
+
+
+═════════════════════════════════════════════════════════════════════════════
+
+CODE ARCHITECTURE
+═════════════════════════════════════════════════════════════════════════════
+
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
 │                        USER INTERFACE                                     │

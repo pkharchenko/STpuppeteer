@@ -85,21 +85,45 @@ pip install scanpy
 
 ---
 
-## Architecture
+## Simulation Workflow
+
+SpotlessTxSim generates SRT data in four sequential stages:
 
 ```
-SpotlessSimulator (Orchestrator)
-        │
-        ├─► Config Management (SimulationConfig)
-        ├─► Cell Generation (cells.py)
-        ├─► Spatial Operations (geometry.py)
-        ├─► Gene Parameters (gene_params.py)
-        ├─► Transcript Sampling (transcripts.py)
-        ├─► Prior Distributions (priors.py)
-        └─► I/O Operations (io.py)
+ CONFIG
+   │
+   ├──────────────────────────────────────┐
+   ▼                                      ▼
+STEP 1  Gene Parameters          STEP 2  Tissue Geometry
+  • Marker genes  → high μ          • Poisson-disk nucleus centroids
+  • Housekeeping  → mid  μ          • Log-normal nucleus polygons
+  • Silent genes  → low  μ          • Voronoi cell boundaries
+  • θ ~ Gamma prior (overdispersion) • Cell-type assignment + size factors
+   │                                      │
+   └──────────────────┬───────────────────┘
+                      ▼
+             STEP 3  Count Matrix  [C × G]
+               μ_ig = μ_{g,ct} × scale_i
+               λ_ig ~ Gamma(θ_g, μ_ig/θ_g)
+               count_ig ~ Poisson(λ_ig)          ← NB distribution
+                      │
+                      ▼
+             STEP 4  Spatial Placement
+               • Sample (x, y) inside cell polygon
+               • Leakage: Bernoulli → relocate outside cell
+               • Nuclear overlap check; z ~ Uniform[0,1]
+               • Output: transcript DataFrame with ground-truth labels
+                      │
+                      ▼
+             OUTPUT
+               SpatialData (Zarr) · CSV/Parquet/NPY · 10x Xenium format
 ```
 
-See [ARCHITECTURE.txt](ARCHITECTURE.txt) for detailed diagram.
+**Key effects modelled:** cell morphology, cell-type-specific expression,
+negative-binomial noise, size-dependent counts, transcript leakage,
+sub-cellular (nuclear/cytoplasmic) localisation.
+
+See [ARCHITECTURE.txt](ARCHITECTURE.txt) for full code architecture.
 
 ---
 
