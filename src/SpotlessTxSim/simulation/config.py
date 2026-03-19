@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, asdict
 from typing import Dict, Union, List, Optional, Any
 import warnings
+import numpy as np
 
 
 def _validate_positive(value: Union[int, float], name: str) -> None:
@@ -371,6 +372,15 @@ class PrototypeScene:
             seed=seed
         )
 
+@dataclass
+class PrototypeSpecInstance:
+    """One realization of a PrototypeSpec at a specific location."""
+    spec: PrototypeSpec
+    center: np.ndarray
+    scale: float = 1.0
+    orientation_offset: float = 0.0
+    prototype_id: int = 1        # for ground truth labeling
+    seed: Optional[int] = None
 
 @dataclass
 class PrototypeSceneInstance:
