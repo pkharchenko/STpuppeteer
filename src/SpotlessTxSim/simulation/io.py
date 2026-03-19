@@ -26,7 +26,7 @@ except ImportError:
 def _ensure_categorical(df: pd.DataFrame, cols: list[str]) -> None:
     """Convert specified columns to categorical dtype if not already."""
     for c in cols:
-        if c in df.columns and not pd.api.types.is_categorical_dtype(df[c]):
+        if c in df.columns and not isinstance(df[c].dtype, pd.CategoricalDtype):
             df[c] = df[c].astype("category")
 
 

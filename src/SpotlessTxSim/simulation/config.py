@@ -143,6 +143,7 @@ class SimulationConfig:
     
     # ========== Random Seed ==========
     seed: int = 42
+    canvas_size: float = 200.0
     
     # ========== Cell/Tissue Structure ==========
     n_cells: int = 100
@@ -151,7 +152,8 @@ class SimulationConfig:
         default_factory=lambda: [0.4, 0.3, 0.3]
     )
     buffer_radius: float = 15.0  # µm
-    d_cell: float = 5.0  # µm, nucleus to cell boundary
+    d_cell: float = 5.0          # µm, nucleus to cell boundary
+    celltype_morphology: Dict[str, MorphologySpec] = field(default_factory=dict)
     
     # ========== Gene Expression ==========
     n_genes: int = 300
@@ -183,7 +185,6 @@ class SimulationConfig:
         _validate_positive(self.buffer_radius, "buffer_radius")
         _validate_positive(self.d_cell, "d_cell")
         _validate_positive(self.n_genes, "n_genes")
-        _validate_positive(self.marker_mu, "marker_mu")
         _validate_positive(self.marker_cv, "marker_cv")
         _validate_positive(self.silence_mu, "silence_mu")
         _validate_positive(self.silence_cv, "silence_cv")
@@ -389,7 +390,22 @@ class PrototypeSceneInstance:
     center: np.ndarray
     scale: float = 1.0
     orientation_offset: float = 0.0
+    prototype_id: int = 1
     seed: Optional[int] = None
+
+    def to_spec_instances(self) -> List["PrototypeSpecInstance"]:
+        """Decompose scene into individual spec instances sharing the same center."""
+        return [
+            PrototypeSpecInstance(
+                spec=spec,
+                center=self.center,
+                scale=self.scale,
+                orientation_offset=self.orientation_offset,
+                prototype_id=self.prototype_id,
+                seed=self.seed,
+            )
+            for spec in self.scene.specs
+        ]
 
 # Backward compatibility alias
 SpotlessConfig = SimulationConfig

@@ -86,4 +86,3 @@ def generate_celltypes(
     rng.shuffle(vec)
     
     return vec
-

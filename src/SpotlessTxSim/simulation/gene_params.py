@@ -193,17 +193,18 @@ def _infer_gene_types(feature_names: List[str]) -> List[str]:
     
     for name in feature_names:
         parts = name.split("_")
-        
-        if len(parts) >= 3 and parts[1] == "mkr":
-            # Marker gene: "ct_X_mkr_Y" -> "ct_X_mkr"
-            gene_type = f"{parts[0]}_mkr"
-        elif parts[0] == "hk":
+
+        if parts[0] == "hk":
             # Housekeeping gene: "hk_X" -> "hk"
             gene_type = "hk"
+        elif "mkr" in parts:
+            # Marker gene: "ct_0_mkr_7" -> "ct_0_mkr"
+            mkr_idx = parts.index("mkr")
+            gene_type = "_".join(parts[:mkr_idx + 1])
         else:
             # Fallback: remove last component
             gene_type = "_".join(parts[:-1]) if len(parts) > 1 else parts[0]
-        
+
         gene_types.append(gene_type)
     
     return gene_types

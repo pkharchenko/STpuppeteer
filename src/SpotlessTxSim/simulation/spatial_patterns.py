@@ -1,3 +1,16 @@
+"""
+Spatial pattern generators for prototype cell placement.
+
+Functions
+---------
+place_cluster   : Dense Gaussian or uniform cluster of cells.
+place_ring      : Annular ring of cells.
+place_chain     : Linear chain of cells.
+get_background_point_pattern : Poisson-disk background fill.
+sample_outside  : Background fill avoiding exclusion zones.
+compute_orientations : Per-cell orientation vectors.
+"""
+
 import numpy as np
 import warnings
 import shapely
@@ -137,7 +150,7 @@ def get_background_point_pattern(
     canvas_min = area_radius * 2 * np.sqrt(n_points) * safety_factor
 
     if canvas_size is not None and canvas_size < area_radius * 2 * np.sqrt(n_points):
-        warnings.warn(f"canvas size too small, afjust to number-based minimum ({canvas_min})")
+        warnings.warn(f"canvas size too small, adjusting to number-based minimum ({canvas_min})")
         canvas_size = canvas_min
 
     rad_threshold = area_radius / canvas_size
@@ -155,43 +168,104 @@ def sample_outside(
     max_area: float,
     max_iter: int = 10,
     buffer_radius: Optional[float] = None,
+    min_dist_factor: float = 0.9,
     seed: int = 42,
     safety_factor: float = 1.5
 ) -> np.ndarray:
-    
-    # buffer exclusion zones by cell radius if not specified
+    """
+    Sample background cell positions outside exclusion zones.
+
+    Uses uniform random sampling (no spatial bias) with a greedy
+    minimum-distance filter so cells don't overlap.
+
+    Parameters
+    ----------
+    n_points : int
+        Number of background positions to return.
+    exclusion_areas : list of shapely.Polygon
+        Regions where background cells must not be placed.
+    canvas_size : float
+        Side length of the square canvas in µm.
+    max_area : float
+        Maximum nucleus area across all cell types (µm²), used to derive
+        the minimum inter-cell spacing.
+    max_iter : int
+        Maximum re-sampling rounds if first pool is insufficient.
+    buffer_radius : float, optional
+        Extra buffer applied to the union of exclusion zones.
+        Defaults to area_radius (≈ effective nucleus radius × 1.3).
+    min_dist_factor : float
+        Fraction of area_radius used as the minimum centre-to-centre
+        distance between accepted background points.  1.0 = no overlap;
+        lower values allow denser packing.  Default 0.9.
+    seed : int
+        Random seed.
+    safety_factor : float
+        Canvas-size safety multiplier (keeps the canvas large enough).
+    """
     area_radius = np.sqrt(max_area / np.pi) * 1.3
     if buffer_radius is None:
         buffer_radius = area_radius
 
     union_exclusion = shapely.unary_union(exclusion_areas).buffer(buffer_radius)
-    free_fraction = (canvas_size**2 - union_exclusion.area) / canvas_size**2
-    oversample_factor = 1.0 / max(free_fraction, 0.01)  # avoid division by zero
+    free_fraction = max((canvas_size**2 - union_exclusion.area) / canvas_size**2, 0.01)
+    oversample_factor = 1.0 / free_fraction
 
-    # validate canvas size
     canvas_min = area_radius * 2 * np.sqrt(n_points) * safety_factor
     if canvas_size < canvas_min:
         warnings.warn(f"Canvas size too small, adjusting to {canvas_min:.2f}")
         canvas_size = canvas_min
 
-    rad_threshold = area_radius / canvas_size
+    min_dist = area_radius * min_dist_factor
     rng = np.random.default_rng(seed)
-    engine = PoissonDisk(d=2, radius=rad_threshold, rng=rng)
 
-    valid = []
+    # ── vectorised exclusion-zone filter ──────────────────────────────────────
+    def _outside(pts: np.ndarray) -> np.ndarray:
+        return ~shapely.within(shapely.points(pts[:, 0], pts[:, 1]), union_exclusion)
+
+    # ── greedy min-distance selector (KDTree-accelerated) ─────────────────────
+    def _select_min_dist(pool: np.ndarray, n: int, existing: list) -> list:
+        """
+        Greedily accept points from pool that are at least min_dist apart
+        from each other and from any already-accepted point in `existing`.
+        """
+        from scipy.spatial import KDTree
+        accepted = list(existing)
+        for pt in pool:
+            if len(accepted) == 0:
+                accepted.append(pt)
+            else:
+                d, _ = KDTree(accepted).query(pt, k=1)
+                if d >= min_dist:
+                    accepted.append(pt)
+            if len(accepted) - len(existing) >= n:
+                break
+        return accepted
+
+    # ── Phase 1: large uniform pool, filter, then min-dist select ─────────────
+    n_pool = int(n_points * oversample_factor * 6)
+    pool = rng.uniform(0, canvas_size, size=(n_pool, 2))
+    pool = pool[_outside(pool)]
+    rng.shuffle(pool)
+    accepted = _select_min_dist(pool, n_points, existing=[])
+
+    # ── Phase 2: top-up rounds (uniform, no min-dist enforcement) ─────────────
+    # Relaxes the spacing constraint to guarantee we always reach n_points.
     n_iter = 0
-
-    while len(valid) < n_points and n_iter < max_iter:
-        n_p_iter = int((n_points - len(valid)) * oversample_factor * 1.2)
-        candidates = engine.random(n_p_iter) * canvas_size
-        mask = np.array([not union_exclusion.contains(shapely.Point(p)) for p in candidates])
-        valid.extend(candidates[mask])
+    while len(accepted) < n_points and n_iter < max_iter:
+        n_sample = int((n_points - len(accepted)) * oversample_factor * 4)
+        extra = rng.uniform(0, canvas_size, size=(n_sample, 2))
+        extra = extra[_outside(extra)]
+        accepted.extend(extra[: n_points - len(accepted)])
         n_iter += 1
 
-    if len(valid) < n_points:
-        warnings.warn(f"Only {len(valid)} background points found after {max_iter} iterations")
+    if len(accepted) < n_points:
+        warnings.warn(
+            f"Only {len(accepted)} background points found after {max_iter} iterations. "
+            f"Consider increasing canvas_size or reducing n_cells."
+        )
 
-    return np.array(valid[:n_points])
+    return np.array(accepted[:n_points])
 
 
 def compute_orientations(
@@ -213,9 +287,12 @@ def compute_orientations(
         angles = np.arctan2(vectors[:, 1], vectors[:, 0]) + np.pi / 2
     elif mode == "aligned":
         angles = np.full(n, axis_angle)
+    elif mode == "random":
+        return rng.uniform(0, 2 * np.pi, size=n)
     else:
-        angles = rng.uniform(0, 2*np.pi, n=n)
+        raise ValueError(f"Unknown orientation mode: {mode}. "
+                         f"Choose from: 'radial', 'tangential', 'aligned', 'random'")
 
-    # add noise
+    # add noise to structured modes only
     angles += rng.normal(0, orientation_noise, size=n)
     return angles

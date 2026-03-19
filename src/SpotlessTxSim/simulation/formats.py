@@ -295,13 +295,31 @@ def save_xenium_format(
     saved_files = {}
     
     # Convert transcripts to Xenium format
+    # Simulator produces x_location / y_location / z_location; fall back to
+    # legacy "x"/"y"/"z" names for externally-supplied dataframes.
+    def _col(preferred, fallback, df):
+        if preferred in df.columns:
+            return preferred
+        if fallback in df.columns:
+            return fallback
+        return None
+
+    x_col_name = _col("x_location", "x", trs_df)
+    y_col_name = _col("y_location", "y", trs_df)
+    z_col_name = _col("z_location", "z", trs_df)
+
+    if x_col_name is None or y_col_name is None:
+        raise KeyError(
+            "trs_df must contain 'x_location'/'y_location' (or 'x'/'y') columns."
+        )
+
     xenium_trs = convert_to_xenium_transcripts(
         trs_df,
         cell_id_col="cell_id" if "cell_id" in trs_df.columns else None,
         feature_col="feature_name" if "feature_name" in trs_df.columns else trs_df.columns[2],
-        x_col="x" if "x" in trs_df.columns else trs_df.columns[0],
-        y_col="y" if "y" in trs_df.columns else trs_df.columns[1],
-        z_col="z" if "z" in trs_df.columns else None,
+        x_col=x_col_name,
+        y_col=y_col_name,
+        z_col=z_col_name,
     )
     
     # Optionally add quality scores

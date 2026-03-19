@@ -29,6 +29,10 @@ from .spatial_patterns import (
     compute_orientations,
     sample_outside 
 )
+from .prototypes import (
+    insert_prototypes, 
+    CellLayout
+)
 from .geometry import select_largest_components
 from .gene_params import generate_gene_parameters, sample_nb_counts
 from .transcripts import (
@@ -151,92 +155,138 @@ class SpotlessSimulator:
             return None
         return gpar_df
     
-    def initialize_cells(self, inplace: bool = True) -> Optional[gpd.GeoDataFrame]:
+    def initialize_cells(
+        self,
+        prototype_instances: Optional[list] = None,
+        inplace: bool = True
+    ) -> Optional[gpd.GeoDataFrame]:
         """
         Initialize cell geometries and metadata.
-        
-        This method:
-        1. Generates or uses provided nucleus polygons
-        2. Selects largest connected components
-        3. Creates cell polygons via Voronoi
-        4. Assigns cell types
-        5. Computes scale factors
-        
+
+        If prototype_instances are provided, prototype cells are inserted and
+        background cells are sampled around them (Path A). Otherwise, falls
+        back to fully-random generation (Path B).
+
         Parameters
         ----------
+        prototype_instances : list of PrototypeSpecInstance or PrototypeSceneInstance, optional
+            Prototype instances to insert. If None, standard generation is used.
         inplace : bool
             If True, store result in self.cell_gdf and return None.
-            If False, return GeoDataFrame without storing.
-            
+
         Returns
         -------
         gpd.GeoDataFrame or None
-            Cell data if inplace=False
-            
-        Raises
-        ------
-        ValueError
-            If provided polygons are invalid
         """
-        # Generate or validate nucleus polygons
-        if self.nuc_polygons is None:
-            self.nuc_polygons = generate_nuc_polygons(
-                n_cells=int(self.cfg.n_cells * 1.5),  # Generate extra for selection
-                spacing=self.cfg.buffer_radius,
-                seed=self.cfg.seed
+        # ── Path A: prototype-aware generation ────────────────────────────
+        if prototype_instances is not None:
+
+            # background cell type labels
+            background_cell_types = generate_celltypes(
+                n_cells=self.cfg.n_cells,
+                ct_def=self.cfg.celltype_def,
+                seed=self.cfg.seed,
             )
-        else:
-            if not self._validate_polygon_list(self.nuc_polygons):
-                raise ValueError(
-                    "nuc_polygons must be a list of shapely Polygon objects"
+
+            # max nucleus area across all cell types for Poisson disk spacing
+            if self.cfg.celltype_morphology:
+                max_area = max(
+                    m.mean_area for m in self.cfg.celltype_morphology.values()
                 )
-        
-        # Select connected components
-        self.cell_indices, selected_polygons = select_largest_components(
-            polygons=self.nuc_polygons,
-            radius=self.cfg.buffer_radius,
-            n_required=self.cfg.n_cells,
-            seed=self.cfg.seed
-        )
-        
-        self.nuc_polygons = selected_polygons
-        
-        # Generate cell polygons
-        nuc_gs = gpd.GeoSeries(self.nuc_polygons)
+            else:
+                max_area = 50.0
+
+            layout = insert_prototypes(
+                instances=prototype_instances,
+                n_background=self.cfg.n_cells,
+                canvas_size=self.cfg.canvas_size,
+                background_cell_types=background_cell_types,
+                max_area=max_area,
+                d_cell_buffer=self.cfg.d_cell,
+                seed=self.cfg.seed,
+            )
+
+            nuc_polygons = layout.nuc_polygons
+            celltypes = layout.cell_type
+            prototype_ids = layout.prototype_id
+
+        # ── Path B: original random generation ────────────────────────────
+        else:
+            if self.nuc_polygons is None:
+                # generate centroids then nuclei using default morphology
+                from .spatial_patterns import get_background_point_pattern
+                max_area = (
+                    max(m.mean_area for m in self.cfg.celltype_morphology.values())
+                    if self.cfg.celltype_morphology else 50.0
+                )
+                centroids = get_background_point_pattern(
+                    n_points=int(self.cfg.n_cells * 1.5),
+                    max_area=max_area,
+                    canvas_size=self.cfg.canvas_size,
+                    seed=self.cfg.seed,
+                )
+                from .spatial_patterns import compute_orientations
+                orientations = compute_orientations(
+                    points=centroids, mode="random", seed=self.cfg.seed
+                )
+                self.nuc_polygons = generate_nuc_polygons(
+                    cell_centroids=centroids,
+                    mean_area=max_area,
+                    orientations=orientations,
+                    seed=self.cfg.seed,
+                )
+            else:
+                if not self._validate_polygon_list(self.nuc_polygons):
+                    raise ValueError(
+                        "nuc_polygons must be a list of shapely Polygon objects"
+                    )
+
+            self.cell_indices, nuc_polygons = select_largest_components(
+                polygons=self.nuc_polygons,
+                radius=self.cfg.buffer_radius,
+                n_required=self.cfg.n_cells,
+                seed=self.cfg.seed,
+            )
+
+            celltypes = generate_celltypes(
+                n_cells=self.cfg.n_cells,
+                ct_def=self.cfg.celltype_def,
+                seed=self.cfg.seed,
+            )
+            prototype_ids = np.zeros(len(nuc_polygons), dtype=int)
+
+        self.nuc_polygons = nuc_polygons
+
+        # ── Shared: Voronoi → cell polygons ───────────────────────────────
+        nuc_gs = gpd.GeoSeries(nuc_polygons)
         cell_polygons = gpd.GeoSeries(
-            nuclei_to_cells_voronoi(self.nuc_polygons, d_cell=self.cfg.d_cell)
+            nuclei_to_cells_voronoi(nuc_polygons, d_cell=self.cfg.d_cell)
         )
-        
-        # Assign cell types
-        celltypes = generate_celltypes(
-            n_cells=self.cfg.n_cells,
-            ct_def=self.cfg.celltype_def,
-            seed=self.cfg.seed
-        )
-        
-        # Build GeoDataFrame
+
+        n_cells = len(nuc_polygons)
+
         cell_gdf = gpd.GeoDataFrame({
-            "cell_id": [f"cell_{i}" for i in range(1, self.cfg.n_cells + 1)],
-            "celltype": celltypes,
-            "centroid_x": nuc_gs.centroid.x,
-            "centroid_y": nuc_gs.centroid.y,
+            "cell_id":          [f"cell_{i}" for i in range(1, n_cells + 1)],
+            "celltype":         celltypes[:n_cells],
+            "prototype_id":     prototype_ids[:n_cells],
+            "centroid_x":       nuc_gs.centroid.x,
+            "centroid_y":       nuc_gs.centroid.y,
             "nucleus_geometry": nuc_gs,
-            "nucleus_area": nuc_gs.area,
-            "cell_geometry": cell_polygons,
-            "cell_area": cell_polygons.area,
+            "nucleus_area":     nuc_gs.area,
+            "cell_geometry":    cell_polygons,
+            "cell_area":        cell_polygons.area,
         }, geometry="nucleus_geometry")
-        
-        # Compute size scale factors (within celltype normalization)
+
+        # scale factors within cell type
         cell_gdf["scale"] = (
             cell_gdf["cell_area"] /
             cell_gdf.groupby("celltype")["cell_area"].transform("mean")
         )
-        
         cell_gdf["nuc_scale"] = (
             cell_gdf["nucleus_area"] /
             cell_gdf.groupby("celltype")["nucleus_area"].transform("mean")
         )
-        
+
         if inplace:
             self.cell_gdf = cell_gdf
             return None
@@ -423,21 +473,23 @@ class SpotlessSimulator:
             return None
         return trs_df
     
-    def run_full_simulation(self) -> None:
+    def run_full_simulation(
+        self,
+        prototype_instances: Optional[list] = None,
+    ) -> None:
         """
         Run complete simulation pipeline.
-        
-        Executes all steps in order:
-        1. Generate gene parameters
-        2. Initialize cells
-        3. Simulate counts
-        4. Simulate transcript locations
+
+        Parameters
+        ----------
+        prototype_instances : list of PrototypeSpecInstance or PrototypeSceneInstance, optional
+            Prototype instances to insert. If None, standard random generation is used.
         """
         print("Generating gene parameters...")
         self.generate_gene_parameters()
         
         print("Initializing cells...")
-        self.initialize_cells()
+        self.initialize_cells(prototype_instances=prototype_instances)
         
         print("Simulating transcript counts...")
         self.simulate_counts()

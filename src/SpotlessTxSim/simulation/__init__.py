@@ -54,9 +54,11 @@ io
 from .config import SimulationConfig, SpotlessConfig
 from .simulation import SpotlessSimulator
 from .cells import (
+    generate_celltypes
+)
+from .morphology import (
     generate_nuc_polygons,
     nuclei_to_cells_voronoi,
-    generate_celltypes
 )
 from .geometry import (
     find_polygon_neighbors,
