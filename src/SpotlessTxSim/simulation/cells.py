@@ -8,81 +8,58 @@ and related geometric operations.
 from __future__ import annotations
 from typing import List, Dict, Union, Optional
 import numpy as np
-import pandas as pd
-import geopandas as gpd
+from scipy.spatial import KDTree
 from shapely.geometry import MultiPoint, box, Polygon, Point
 from shapely import voronoi_polygons, total_bounds
 from scipy.stats import lognorm
 
 def generate_celltypes(
     n_cells: int,
-    ct_def: Dict[str, Union[int, float]],
-    seed: Optional[int] = None
+    ct_def: Dict,
+    positions: np.ndarray,          # (n, 2) required for spatial assignment
+    continuity: float = 100.0,      # avg cells per territory center
+    fuzziness: float = 0.0,         # 0 = sharp boundary, 1 = fully random
+    seed: Optional[int] = None,
 ) -> np.ndarray:
+
     """
-    Generate cell type labels for a given number of cells.
-    
-    Parameters
-    ----------
-    n_cells : int
-        Total number of cells
-    ct_def : dict
-        Cell type definition. Keys are celltype names, values are either:
-        - Integers (counts): must sum to n_cells
-        - Floats (proportions): must sum to 1.0
-    seed : int, optional
-        Random seed for shuffling
-        
-    Returns
-    -------
-    ndarray
-        Array of cell type labels (length n_cells), shuffled
-        
-    Raises
-    ------
-    ValueError
-        If counts don't sum to n_cells or proportions don't sum to 1.0
-        
-    Examples
-    --------
-    >>> ct_def = {"TypeA": 60, "TypeB": 40}
-    >>> labels = generate_celltypes(100, ct_def, seed=42)
-    >>> np.unique(labels, return_counts=True)
-    (array(['TypeA', 'TypeB']), array([60, 40]))
-    
-    >>> ct_def = {"TypeA": 0.6, "TypeB": 0.4}
-    >>> labels = generate_celltypes(100, ct_def, seed=42)
+    Pipeline:
+    1. For each cell type k, sample n_k / continuity seed points
+    2. Build KDTree over all seeds, label each seed with its cell type
+    3. Assign each cell to nearest seed → territory labels
+    4. Identify boundary cells (cells whose nearest neighbor has different label)
+    5. Apply fuzziness swap preferentially at boundaries
+    6. Correct proportions to match ct_def exactly (scCube-style correction)
     """
     rng = np.random.default_rng(seed)
 
-    keys = list(ct_def.keys())
-    vals = np.array(list(ct_def.values()), dtype=float)
+    # Number of seed for each cell type
+    ct_nseeds = [max(1, int(np.round((n_cells * pct) / continuity))) 
+                for pct in ct_def.values()]
 
-    # Detect mode: counts or proportions
-    if np.allclose(vals, vals.astype(int)):
-        # Integer counts
-        counts = vals.astype(int)
-        if counts.sum() != n_cells:
-            raise ValueError(
-                f"Counts must sum to n_cells ({n_cells}), got {counts.sum()}"
-            )
-    else:
-        # Proportions
-        if not np.isclose(vals.sum(), 1.0):
-            raise ValueError(
-                f"Proportions must sum to 1.0, got {vals.sum()}"
-            )
-        # Convert to counts
-        counts = np.floor(vals * n_cells).astype(int)
-        remainder = n_cells - counts.sum()
-        
-        # Distribute remainder randomly
-        if remainder > 0:
-            indices = rng.choice(len(counts), size=remainder, replace=False)
-            counts[indices] += 1
+    # Get the seed locations
+    seed_position = positions[rng.choice(positions.shape[0], sum(ct_nseeds))]
+    ct_labels = np.repeat(list(ct_def.keys()), repeats = ct_nseeds)
 
-    # Create label array
-    vec = np.repeat(keys, counts)
-    rng.shuffle(vec)
-    
-    return vec
+    # Build KDTree of all seeds
+    tree = KDTree(seed_position)
+
+    # Assign each cell to nearest seed
+    _, indexes = tree.query(positions, k = 1, workers=-1)
+    labels = ct_labels[indexes]
+
+    # Identify boundary cells
+    cell_tree = KDTree(positions)
+    _, nn_id = cell_tree.query(positions, k = 6, workers = -1)
+    is_boundary = np.array([
+        any(labels[nn_id[i, 1:]] != labels[i])
+        for i in range(n_cells)
+    ])
+
+    # Apply fuzziness swap preferably at the boundary
+    if fuzziness > 0:
+        ...
+
+
+
+
