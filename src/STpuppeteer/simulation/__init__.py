@@ -14,7 +14,7 @@ SimulationConfig
 
 Quick Start
 -----------
->>> from SpotlessTxSim.simulation import SimulationConfig, SpotlessSimulator
+>>> from STpuppeteer.simulation import SimulationConfig, SpotlessSimulator
 >>> 
 >>> # Configure simulation
 >>> config = SimulationConfig(

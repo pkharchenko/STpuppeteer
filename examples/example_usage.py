@@ -5,7 +5,7 @@ This script demonstrates the refactored SpotlessTxSim API with a simple
 spatial transcriptomics simulation.
 """
 
-from SpotlessTxSim.simulation import SimulationConfig, SpotlessSimulator
+from STpuppeteer.simulation import SimulationConfig, SpotlessSimulator
 import numpy as np
 
 def main():

@@ -26,7 +26,7 @@ def test_basic_export():
     print("-" * 60)
     
     try:
-        from SpotlessTxSim import SpotlessSimulator, SimulationConfig
+        from STpuppeteer import SpotlessSimulator, SimulationConfig
         
         # Small simulation for testing
         config = SimulationConfig(
@@ -67,7 +67,7 @@ def test_column_names():
     print("-" * 60)
     
     try:
-        from SpotlessTxSim import (
+        from STpuppeteer import (
             XENIUM_TRANSCRIPTS_COLUMNS,
             XENIUM_CELLS_COLUMNS
         )
@@ -105,7 +105,7 @@ def test_data_types():
     print("-" * 60)
     
     try:
-        from SpotlessTxSim import SpotlessSimulator, SimulationConfig
+        from STpuppeteer import SpotlessSimulator, SimulationConfig
         
         config = SimulationConfig(
             n_cells=30,
@@ -152,7 +152,7 @@ def test_data_consistency():
     print("-" * 60)
     
     try:
-        from SpotlessTxSim import SpotlessSimulator, SimulationConfig
+        from STpuppeteer import SpotlessSimulator, SimulationConfig
         
         config = SimulationConfig(
             n_cells=30,
@@ -202,7 +202,7 @@ def test_quality_scores():
     print("-" * 60)
     
     try:
-        from SpotlessTxSim import SpotlessSimulator, SimulationConfig
+        from STpuppeteer import SpotlessSimulator, SimulationConfig
         
         config = SimulationConfig(
             n_cells=30,
@@ -245,7 +245,7 @@ def test_boundaries():
     print("-" * 60)
     
     try:
-        from SpotlessTxSim import SpotlessSimulator, SimulationConfig
+        from STpuppeteer import SpotlessSimulator, SimulationConfig
         
         config = SimulationConfig(
             n_cells=30,
@@ -289,7 +289,7 @@ def test_parquet_loading():
     print("-" * 60)
     
     try:
-        from SpotlessTxSim import SpotlessSimulator, SimulationConfig
+        from STpuppeteer import SpotlessSimulator, SimulationConfig
         
         config = SimulationConfig(
             n_cells=30,

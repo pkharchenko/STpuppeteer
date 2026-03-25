@@ -13,7 +13,7 @@ from pathlib import Path
 import sys
 
 # Import SpotlessTxSim
-from SpotlessTxSim import SpotlessSimulator, SimulationConfig
+from STpuppeteer import SpotlessSimulator, SimulationConfig
 
 
 def main():

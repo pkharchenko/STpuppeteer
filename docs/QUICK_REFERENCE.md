@@ -12,7 +12,7 @@ pip install -e .
 ### 1. Simple Simulation
 
 ```python
-from SpotlessTxSim.simulation import SimulationConfig, SpotlessSimulator
+from STpuppeteer.simulation import SimulationConfig, SpotlessSimulator
 
 # Configure and run
 config = SimulationConfig(n_cells=100, n_genes=300, seed=42)

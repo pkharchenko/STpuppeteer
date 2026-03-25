@@ -3,7 +3,7 @@
 ## Quick Start
 
 ```python
-from SpotlessTxSim.simulation import SimulationConfig, SpotlessSimulator
+from STpuppeteer.simulation import SimulationConfig, SpotlessSimulator
 
 # Configure simulation
 config = SimulationConfig(
@@ -132,7 +132,7 @@ See [ARCHITECTURE.txt](ARCHITECTURE.txt) for full code architecture.
 ### Basic Simulation
 
 ```python
-from SpotlessTxSim.simulation import SimulationConfig, SpotlessSimulator
+from STpuppeteer.simulation import SimulationConfig, SpotlessSimulator
 
 config = SimulationConfig(n_cells=100, n_genes=300, seed=42)
 sim = SpotlessSimulator(config)

@@ -230,7 +230,7 @@ SpotlessTxSim/
 
 2. **Write simulation script** (see `examples/example_10x_xenium_export.py`)
    ```python
-   from SpotlessTxSim import SpotlessSimulator, SimulationConfig
+   from STpuppeteer import SpotlessSimulator, SimulationConfig
    
    config = SimulationConfig(...)
    sim = SpotlessSimulator(config)
@@ -250,7 +250,7 @@ SpotlessTxSim/
 
 1. **Format conversion**
    ```python
-   from SpotlessTxSim.simulation import convert_to_xenium_transcripts
+   from STpuppeteer.simulation import convert_to_xenium_transcripts
    
    xenium_trs = convert_to_xenium_transcripts(
        existing_trs_df,
@@ -262,7 +262,7 @@ SpotlessTxSim/
 
 2. **Custom export**
    ```python
-   from SpotlessTxSim.simulation import save_xenium_format
+   from STpuppeteer.simulation import save_xenium_format
    
    saved = save_xenium_format(
        cell_gdf=cells,
@@ -280,7 +280,7 @@ Run to verify installation:
 
 ```bash
 # Check imports work
-python -c "from SpotlessTxSim import XENIUM_TRANSCRIPTS_COLUMNS; print('✓ Imports OK')"
+python -c "from STpuppeteer import XENIUM_TRANSCRIPTS_COLUMNS; print('✓ Imports OK')"
 
 # Run example
 python examples/example_10x_xenium_export.py

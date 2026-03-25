@@ -54,7 +54,7 @@ Optional:
 
 ```python
 from pathlib import Path
-from SpotlessTxSim import SpotlessSimulator, SimulationConfig
+from STpuppeteer import SpotlessSimulator, SimulationConfig
 
 # Configure simulation
 config = SimulationConfig(
@@ -91,7 +91,7 @@ Convert existing simulation outputs to 10x format:
 ```python
 import pandas as pd
 import geopandas as gpd
-from SpotlessTxSim.simulation import save_xenium_format
+from STpuppeteer.simulation import save_xenium_format
 
 # Load existing simulation
 cell_gdf = gpd.read_parquet("existing_cells.parquet")
@@ -124,7 +124,7 @@ xenium_explore --input xenium_output/
 
 ## Data Column Mapping
 
-The module automatically handles mapping from SpotlessTxSim internal columns to 10x standard names:
+The module automatically handles mapping from STpuppeteer internal columns to 10x standard names:
 
 ### Transcript Mapping
 
