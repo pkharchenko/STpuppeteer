@@ -29,6 +29,7 @@ def generate_gene_parameters(
     theta_rate: float = 1.0,
     feature_name_col: str = "feature_name",
     gene_type_col: str = "gene_type",
+    seed: Optional[int] = 42,
 ) -> pd.DataFrame:
     """
     Generate gene-level parameters for negative binomial expression model.
@@ -115,12 +116,12 @@ def generate_gene_parameters(
     for ct in celltypes:
         # Theta: same prior for all genes
         gpar_df[f"{ct}_theta"] = (
-            theta_prior.rvs((n_genes,))
+            theta_prior.rvs((n_genes,), random_state=seed)
         )
         
         # Mu: start with silence prior for all genes
         gpar_df[f"{ct}_mu"] = (
-            mu_silence_prior.rvs((n_genes,))
+            mu_silence_prior.rvs((n_genes,), random_state=seed)
         )
         
         # Overwrite with marker prior for expressed genes (markers + housekeeping)
@@ -129,7 +130,7 @@ def generate_gene_parameters(
         
         if n_expressed > 0:
             gpar_df.loc[is_expressed, f"{ct}_mu"] = (
-                mu_marker_prior.rvs((n_expressed,))
+                mu_marker_prior.rvs((n_expressed,), random_state=seed)
             )
     
     return gpar_df
@@ -218,6 +219,7 @@ def sample_nb_counts(
     mu_suffix: str = "_mu",
     theta_suffix: str = "_theta",
     celltypes: Optional[List[str]] = None,
+    total_counts: Optional[int] = None,
     dtype=np.int32,
     seed: Optional[int] = None
 ) -> np.ndarray:
@@ -285,5 +287,9 @@ def sample_nb_counts(
     # Two-stage sampling
     lam = rng.gamma(shape=theta_cg, scale=mu_cg / theta_cg)
     counts = rng.poisson(lam).astype(dtype, copy=False)
+
+    if total_counts is not None: 
+        scale_factor = total_counts / np.sum(counts)
+        counts = np.round(scale_factor * counts).astype(dtype, copy=False)
     
     return counts

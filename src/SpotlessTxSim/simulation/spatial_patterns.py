@@ -14,7 +14,6 @@ compute_orientations : Per-cell orientation vectors.
 import numpy as np
 import warnings
 import shapely
-from scipy.stats.qmc import PoissonDisk
 from typing import Optional
 
 def place_cluster(
@@ -116,49 +115,81 @@ def place_chain(
 
     return points
 
+def _hex_grid_points(
+    canvas_size: float,
+    spacing: float,
+    jitter_factor: float,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """
+    Generate all jittered hex grid points within [0, canvas_size]².
+    Shared basis for get_background_point_pattern and sample_outside.
+    """
+    cols = int(np.ceil(canvas_size / spacing)) + 1
+    rows = int(np.ceil(canvas_size / (spacing * np.sqrt(3) / 2))) + 1
+
+    pts = []
+    for row in range(rows):
+        for col in range(cols):
+            x = col * spacing + (row % 2) * spacing / 2
+            y = row * spacing * np.sqrt(3) / 2
+            pts.append([x, y])
+    pts = np.array(pts)
+
+    jitter = spacing * jitter_factor
+    pts += rng.uniform(-jitter, jitter, size=pts.shape)
+
+    inside = (
+        (pts[:, 0] >= 0) & (pts[:, 0] <= canvas_size) &
+        (pts[:, 1] >= 0) & (pts[:, 1] <= canvas_size)
+    )
+    return pts[inside]
+
+
 def get_background_point_pattern(
     n_points: int,
     max_area: float,
-    canvas_size: Optional[float] = None,
+    canvas_size: float,
     seed: Optional[int] = None,
-    dim: int = 2, 
-    safety_factor : float = 1.5, 
+    jitter_factor: float = 0.4,
 ) -> np.ndarray:
     """
-    Generate positions on a hexagonal grid with optional jitter.
-    
+    Generate cell centroid positions on a jittered hexagonal grid.
+
     Parameters
     ----------
     n_points : int
-        Number of positions needed
-    max_area: float
-        Maximum cell area for the cells in the background
-    canvas_size: size of the area
-        Size of the simulated area
+        Number of positions to return.
+    max_area : float
+        Maximum nucleus area (µm²), sets grid spacing (~cell diameter).
+    canvas_size : float
+        Side length of the square canvas in µm.
     seed : int, optional
-        Random seed
-    safety_factor: emprical factor to ensure enough points can be sampled.
-        
+        Random seed.
+    jitter_factor : float
+        Jitter magnitude as fraction of grid spacing. Default 0.4.
+
     Returns
     -------
-    ndarray
-        Array of shape (n_points, 2) with (x, y) coordinates
+    np.ndarray of shape (n_points, 2)
+
+    Raises
+    ------
+    ValueError
+        If the canvas is too small to place n_points cells.
     """
     rng = np.random.default_rng(seed)
-    
-    area_radius = np.sqrt(max_area / np.pi) * 1.3 # make sure it's relatively larger in nucleus area
-    canvas_min = area_radius * 2 * np.sqrt(n_points) * safety_factor
+    spacing = np.sqrt(max_area / np.pi) * 2.0  # ≈ cell diameter
+    pts = _hex_grid_points(canvas_size, spacing, jitter_factor, rng)
 
-    if canvas_size is not None and canvas_size < area_radius * 2 * np.sqrt(n_points):
-        warnings.warn(f"canvas size too small, adjusting to number-based minimum ({canvas_min})")
-        canvas_size = canvas_min
+    if len(pts) < n_points:
+        raise ValueError(
+            f"Canvas too small: only {len(pts)} grid positions for {n_points} cells. "
+            f"Increase canvas_size or reduce n_cells."
+        )
 
-    rad_threshold = area_radius / canvas_size
-
-    engine = PoissonDisk(d = dim, radius = rad_threshold, rng = rng)
-    points = engine.random(n_points) * canvas_size
-
-    return points
+    idx = rng.choice(len(pts), size=n_points, replace=False)
+    return pts[idx]
 
 
 def sample_outside(
@@ -166,17 +197,17 @@ def sample_outside(
     exclusion_areas: list[shapely.Polygon],
     canvas_size: float,
     max_area: float,
-    max_iter: int = 10,
     buffer_radius: Optional[float] = None,
-    min_dist_factor: float = 0.9,
+    jitter_factor: float = 0.4,
     seed: int = 42,
-    safety_factor: float = 1.5
 ) -> np.ndarray:
     """
     Sample background cell positions outside exclusion zones.
 
-    Uses uniform random sampling (no spatial bias) with a greedy
-    minimum-distance filter so cells don't overlap.
+    Wraps get_background_point_pattern: builds a hex grid over the full
+    canvas, filters out points inside exclusion zones, then subsamples.
+    If the free area yields fewer than n_points, tops up with uniform
+    random sampling in the free area.
 
     Parameters
     ----------
@@ -187,85 +218,63 @@ def sample_outside(
     canvas_size : float
         Side length of the square canvas in µm.
     max_area : float
-        Maximum nucleus area across all cell types (µm²), used to derive
-        the minimum inter-cell spacing.
-    max_iter : int
-        Maximum re-sampling rounds if first pool is insufficient.
+        Maximum nucleus area (µm²), sets grid spacing.
     buffer_radius : float, optional
-        Extra buffer applied to the union of exclusion zones.
-        Defaults to area_radius (≈ effective nucleus radius × 1.3).
-    min_dist_factor : float
-        Fraction of area_radius used as the minimum centre-to-centre
-        distance between accepted background points.  1.0 = no overlap;
-        lower values allow denser packing.  Default 0.9.
+        Extra buffer around exclusion zones. Defaults to cell radius.
+    jitter_factor : float
+        Jitter magnitude as fraction of grid spacing. Default 0.4.
     seed : int
         Random seed.
-    safety_factor : float
-        Canvas-size safety multiplier (keeps the canvas large enough).
+
+    Returns
+    -------
+    np.ndarray of shape (≤ n_points, 2)
+        May return fewer than n_points with a warning if the free area
+        is too small even after random top-up.
     """
-    area_radius = np.sqrt(max_area / np.pi) * 1.3
+    rng = np.random.default_rng(seed)
+    area_radius = np.sqrt(max_area / np.pi)
     if buffer_radius is None:
         buffer_radius = area_radius
 
     union_exclusion = shapely.unary_union(exclusion_areas).buffer(buffer_radius)
-    free_fraction = max((canvas_size**2 - union_exclusion.area) / canvas_size**2, 0.01)
-    oversample_factor = 1.0 / free_fraction
 
-    canvas_min = area_radius * 2 * np.sqrt(n_points) * safety_factor
-    if canvas_size < canvas_min:
-        warnings.warn(f"Canvas size too small, adjusting to {canvas_min:.2f}")
-        canvas_size = canvas_min
+    # Step 1: hex grid over full canvas, filter by exclusion zone
+    spacing = area_radius * 2.0
+    pts = _hex_grid_points(canvas_size, spacing, jitter_factor, rng)
+    outside_excl = ~shapely.within(shapely.points(pts[:, 0], pts[:, 1]), union_exclusion)
+    pts = pts[outside_excl]
 
-    min_dist = area_radius * min_dist_factor
-    rng = np.random.default_rng(seed)
+    if len(pts) >= n_points:
+        idx = rng.choice(len(pts), size=n_points, replace=False)
+        return pts[idx]
 
-    # ── vectorised exclusion-zone filter ──────────────────────────────────────
-    def _outside(pts: np.ndarray) -> np.ndarray:
-        return ~shapely.within(shapely.points(pts[:, 0], pts[:, 1]), union_exclusion)
+    # Step 2: hex grid didn't provide enough — top up with random uniform
+    # sampling in the free area
+    n_missing = n_points - len(pts)
+    warnings.warn(
+        f"Hex grid provides only {len(pts)}/{n_points} background positions. "
+        f"Filling remaining {n_missing} with random sampling in the free area."
+    )
+    extra: list = []
+    n_attempts = 0
+    while len(extra) < n_missing and n_attempts < 20:
+        candidates = rng.uniform(0, canvas_size, size=(n_missing * 10, 2))
+        free = ~shapely.within(
+            shapely.points(candidates[:, 0], candidates[:, 1]), union_exclusion
+        )
+        extra.extend(candidates[free].tolist())
+        n_attempts += 1
 
-    # ── greedy min-distance selector (KDTree-accelerated) ─────────────────────
-    def _select_min_dist(pool: np.ndarray, n: int, existing: list) -> list:
-        """
-        Greedily accept points from pool that are at least min_dist apart
-        from each other and from any already-accepted point in `existing`.
-        """
-        from scipy.spatial import KDTree
-        accepted = list(existing)
-        for pt in pool:
-            if len(accepted) == 0:
-                accepted.append(pt)
-            else:
-                d, _ = KDTree(accepted).query(pt, k=1)
-                if d >= min_dist:
-                    accepted.append(pt)
-            if len(accepted) - len(existing) >= n:
-                break
-        return accepted
+    extra_arr = np.array(extra[:n_missing]) if extra else np.empty((0, 2))
 
-    # ── Phase 1: large uniform pool, filter, then min-dist select ─────────────
-    n_pool = int(n_points * oversample_factor * 6)
-    pool = rng.uniform(0, canvas_size, size=(n_pool, 2))
-    pool = pool[_outside(pool)]
-    rng.shuffle(pool)
-    accepted = _select_min_dist(pool, n_points, existing=[])
-
-    # ── Phase 2: top-up rounds (uniform, no min-dist enforcement) ─────────────
-    # Relaxes the spacing constraint to guarantee we always reach n_points.
-    n_iter = 0
-    while len(accepted) < n_points and n_iter < max_iter:
-        n_sample = int((n_points - len(accepted)) * oversample_factor * 4)
-        extra = rng.uniform(0, canvas_size, size=(n_sample, 2))
-        extra = extra[_outside(extra)]
-        accepted.extend(extra[: n_points - len(accepted)])
-        n_iter += 1
-
-    if len(accepted) < n_points:
+    if len(extra_arr) < n_missing:
         warnings.warn(
-            f"Only {len(accepted)} background points found after {max_iter} iterations. "
-            f"Consider increasing canvas_size or reducing n_cells."
+            f"Could only place {len(pts) + len(extra_arr)}/{n_points} background cells. "
+            f"Consider increasing canvas_size or reducing n_cells/prototypes."
         )
 
-    return np.array(accepted[:n_points])
+    return np.vstack([pts, extra_arr]) if len(extra_arr) > 0 else pts
 
 
 def compute_orientations(
@@ -280,9 +289,13 @@ def compute_orientations(
     n = len(points)
 
     if mode == "radial":
+        if center is None:
+            center = np.mean(points, axis=0)
         vectors = points - center
         angles = np.arctan2(vectors[:, 1], vectors[:, 0])
     elif mode == "tangential":
+        if center is None:
+            center = np.mean(points, axis=0)
         vectors = points - center
         angles = np.arctan2(vectors[:, 1], vectors[:, 0]) + np.pi / 2
     elif mode == "aligned":

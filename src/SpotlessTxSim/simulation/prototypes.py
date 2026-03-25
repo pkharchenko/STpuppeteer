@@ -9,7 +9,7 @@ This module handles:
 
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 import numpy as np
 import shapely
 from shapely.ops import unary_union
@@ -23,7 +23,8 @@ from .spatial_patterns import (
     sample_outside,
     get_background_point_pattern,
 )
-from .morphology import generate_nuc_polygons
+from .morphology import generate_nuc_polygons, generate_nuclei_by_celltype
+from .cells import generate_celltypes
 
 
 # ─────────────────────────────────────────────────────────────
@@ -230,13 +231,17 @@ def insert_prototypes(
     instances: list,  # List[PrototypeSpecInstance | PrototypeSceneInstance]
     n_background: int,
     canvas_size: float,
-    background_cell_types: np.ndarray,
+    ct_def: dict,
     max_area: float,
+    celltype_morphology: Optional[dict] = None,
+    continuity: float = 100.0,
+    fuzziness: float = 0.0,
     d_cell_buffer: float = 5.0,
     seed: int = 42,
 ) -> CellLayout:
     """
-    Full composition: generate prototype cells, sample background, return CellLayout.
+    Full composition: generate prototype cells, sample background, assign
+    background cell types spatially, then generate nuclei per cell type.
 
     Parameters
     ----------
@@ -247,10 +252,17 @@ def insert_prototypes(
         Number of background cells to generate.
     canvas_size : float
         Side length of square canvas in µm.
-    background_cell_types : np.ndarray of str, shape (n_background,)
-        Cell type label per background cell.
+    ct_def : dict
+        Cell type definition passed to generate_celltypes for background cells.
     max_area : float
-        Maximum nucleus area across all cell types (used for Poisson disk spacing).
+        Maximum nucleus area (used for Poisson disk spacing).
+    celltype_morphology : dict, optional
+        Maps celltype name → MorphologySpec for per-type nucleus generation.
+        Falls back to default MorphologySpec for missing cell types.
+    continuity : float
+        Average cells per territory seed for spatial cell type assignment.
+    fuzziness : float
+        Boundary blur for background cell type assignment; [0, 1).
     d_cell_buffer : float
         Buffer around prototype nuclei for exclusion zone.
     seed : int
@@ -303,20 +315,23 @@ def insert_prototypes(
         seed=seed,
     )
 
-    # ── 4. Generate background nuclei (random orientation) ────────────────
-    bg_orientations = compute_orientations(
-        points=bg_positions,
-        mode="random",
-        seed=seed,
-    )
-    bg_nuclei = generate_nuc_polygons(
-        cell_centroids=bg_positions,
-        mean_area=max_area,
-        orientations=bg_orientations,
+    # ── 4. Assign background cell types spatially ─────────────────────────
+    bg_cell_types = generate_celltypes(
+        n_cells=len(bg_positions),
+        ct_def=ct_def,
+        positions=bg_positions,
+        continuity=continuity,
+        fuzziness=fuzziness,
         seed=seed,
     )
 
-    bg_cell_types = background_cell_types[:len(bg_positions)]
+    # ── 5. Generate background nuclei per cell type ───────────────────────
+    bg_nuclei = generate_nuclei_by_celltype(
+        positions=bg_positions,
+        cell_types=bg_cell_types,
+        celltype_morphology=celltype_morphology,
+        seed=seed,
+    )
     bg_ids = np.zeros(len(bg_positions), dtype=int)
 
     # ── 5. Concatenate all ────────────────────────────────────────────────

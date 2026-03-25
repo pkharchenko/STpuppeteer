@@ -6,11 +6,73 @@ and related geometric operations.
 """
 
 from __future__ import annotations
-from typing import List, Optional
+from typing import Dict, List, Optional
 import numpy as np
 from shapely.geometry import MultiPoint, box, Polygon
 from shapely import voronoi_polygons, total_bounds
 from scipy.stats import lognorm
+import warnings
+
+from .config import MorphologySpec
+from .spatial_patterns import compute_orientations
+
+def generate_nuclei_by_celltype(
+    positions: np.ndarray,
+    cell_types: np.ndarray,
+    celltype_morphology: Dict[str, MorphologySpec],
+    seed: int = 42,
+) -> List[Polygon]:
+    """
+    Generate nucleus polygons using per-celltype MorphologySpec.
+
+    Cells are grouped by type; each group is given orientations and nuclei
+    according to its MorphologySpec. Falls back to a default MorphologySpec
+    for any cell type not present in celltype_morphology.
+
+    Parameters
+    ----------
+    positions : np.ndarray, shape (n, 2)
+        Centroid positions of all cells.
+    cell_types : np.ndarray, shape (n,)
+        Cell type label per cell.
+    celltype_morphology : dict
+        Maps celltype name → MorphologySpec. May be empty or None.
+    seed : int
+        Random seed.
+
+    Returns
+    -------
+    list of Polygon
+        Nucleus polygons in the same order as positions.
+    """
+    default_morph = MorphologySpec()
+    nuclei: List[Optional[Polygon]] = [None] * len(positions)
+
+    for ct in np.unique(cell_types):
+        mask = np.where(cell_types == ct)[0]
+        morph = (celltype_morphology or {}).get(ct, default_morph)
+        ct_positions = positions[mask]
+
+        orientations = compute_orientations(
+            points=ct_positions,
+            mode=morph.orientation_mode,
+            seed=seed,
+        )
+        ct_nuclei = generate_nuc_polygons(
+            cell_centroids=ct_positions,
+            mean_area=morph.mean_area,
+            cv_area=morph.cv_area,
+            n_vertices=morph.n_vertices,
+            boundary_noise_apt=morph.boundary_noise_apt,
+            elongation=morph.elongation,
+            orientations=orientations,
+            seed=seed,
+        )
+        for i, idx in enumerate(mask):
+            nuclei[idx] = ct_nuclei[i]
+
+    return nuclei  # type: ignore[return-value]
+
 
 def generate_nuc_polygons(
     cell_centroids: List[float],
@@ -121,9 +183,48 @@ def _create_regular_polygon(
     coords = list(zip(x, y))
     return Polygon(coords)
 
+def get_expansion_radius(
+    nuc_polygons: List[Polygon],
+    celltype_labels: List[str],
+    celltype_ratios: Optional[Dict]
+) -> List[float]:
+    """
+    Compute the expansion buffer radius for each nucleus polygon.
+
+    The equivalent circular radius of each nucleus is derived from its area,
+    then scaled by a cell-type-specific ratio to estimate the cell boundary.
+    The buffer radius is the difference between the scaled radius and the
+    nucleus radius, i.e. (ratio - 1) * r_nucleus.
+
+    Parameters
+    ----------
+    nuc_polygons : List[Polygon]
+        Nucleus polygons for each cell.
+    celltype_labels : List[str]
+        Cell type label for each nucleus, must match keys in `celltype_ratios`.
+    celltype_ratios : Optional[Dict]
+        Mapping from cell type label to expansion ratio (cell radius / nucleus radius).
+        Ratios below 1 are clipped to 1 with a warning.
+
+    Returns
+    -------
+    List[float]
+        Buffer expansion radius for each nucleus polygon.
+    """
+
+    poly_area = np.array([p.area for p in nuc_polygons])
+    eq_radius = np.sqrt(poly_area / np.pi)
+    ratios = np.array([celltype_ratios[l] for l in celltype_labels])
+
+    if any(ratios < 1):
+        warnings.warn("Cell type ratio should be larger than 1, get some values smaller than 1")
+        ratios = np.clip(ratios, a_min=1, a_max = np.inf)
+
+    return np.multiply(eq_radius, ratios-1)
+
 def nuclei_to_cells_voronoi(
     nuc_polygons: List[Polygon],
-    d_cell: float
+    d_cells: List[float]
 ) -> List[Polygon]:
     """
     Convert nucleus polygons to cell polygons using Voronoi tessellation.
@@ -136,7 +237,7 @@ def nuclei_to_cells_voronoi(
     nuc_polygons : list of Polygon
         Nucleus polygons
     d_cell : float
-        Distance from nucleus boundary to cell boundary (µm)
+        Distance from nucleus boundary to cell boundaries, specified per cell
         
     Returns
     -------
@@ -150,10 +251,10 @@ def nuclei_to_cells_voronoi(
     # Bounding box extended to ensure finite Voronoi cells
     minx, miny, maxx, maxy = total_bounds(nuc_polygons)
     envelope = box(
-        minx - d_cell, 
-        miny - d_cell,
-        maxx + d_cell, 
-        maxy + d_cell
+        minx - max(d_cells), 
+        miny - max(d_cells),
+        maxx + max(d_cells), 
+        maxy + max(d_cells)
     )
 
     # Voronoi tessellation on centroids (ordered = same order as input)
@@ -170,12 +271,15 @@ def nuclei_to_cells_voronoi(
 
     # Expand nucleus and clip to Voronoi region
     cell_polys = []
-    for nuc, vor_cell in zip(nuc_polygons, vor_cells):
-        expanded = nuc.buffer(d_cell)
+    nuc_polys = []
+    for nuc, d_cell, vor_cell in zip(nuc_polygons, d_cells, vor_cells):
+        nuc_clipped = nuc.intersection(vor_cell)
+        expanded = nuc_clipped.buffer(d_cell)
         cell_poly = expanded.intersection(vor_cell)
         cell_polys.append(cell_poly)
+        nuc_polys.append(nuc_clipped)
 
-    return cell_polys
+    return nuc_polys, cell_polys
 
 
 

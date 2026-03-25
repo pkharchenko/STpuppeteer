@@ -8,6 +8,7 @@ modules.
 
 from __future__ import annotations
 from typing import Optional, List, Dict, Any
+from collections import defaultdict
 import numpy as np
 import pandas as pd
 import geopandas as gpd
@@ -20,20 +21,22 @@ from .cells import (
 )
 from .morphology import (
     generate_nuc_polygons,
+    generate_nuclei_by_celltype,
+    get_expansion_radius,
     nuclei_to_cells_voronoi
 )
 from .spatial_patterns import (
     place_cluster,
-    place_chain, 
-    place_ring, 
+    place_chain,
+    place_ring,
     compute_orientations,
-    sample_outside 
+    sample_outside,
+    get_background_point_pattern,
 )
 from .prototypes import (
-    insert_prototypes, 
+    insert_prototypes,
     CellLayout
 )
-from .geometry import select_largest_components
 from .gene_params import generate_gene_parameters, sample_nb_counts
 from .transcripts import (
     counts_to_transcript_df,
@@ -148,6 +151,7 @@ class SpotlessSimulator:
             silence_cv=self.cfg.silence_cv,
             theta_alpha=self.cfg.theta_alpha,
             theta_rate=self.cfg.theta_rate,
+            seed=self.cfg.seed
         )
         
         if inplace:
@@ -181,13 +185,6 @@ class SpotlessSimulator:
         # ── Path A: prototype-aware generation ────────────────────────────
         if prototype_instances is not None:
 
-            # background cell type labels
-            background_cell_types = generate_celltypes(
-                n_cells=self.cfg.n_cells,
-                ct_def=self.cfg.celltype_def,
-                seed=self.cfg.seed,
-            )
-
             # max nucleus area across all cell types for Poisson disk spacing
             if self.cfg.celltype_morphology:
                 max_area = max(
@@ -200,9 +197,12 @@ class SpotlessSimulator:
                 instances=prototype_instances,
                 n_background=self.cfg.n_cells,
                 canvas_size=self.cfg.canvas_size,
-                background_cell_types=background_cell_types,
+                ct_def=self.cfg.celltype_def,
                 max_area=max_area,
-                d_cell_buffer=self.cfg.d_cell,
+                celltype_morphology=self.cfg.celltype_morphology,
+                continuity=self.cfg.continuity,
+                fuzziness=self.cfg.fuzziness,
+                d_cell_buffer=np.sqrt(max_area/np.pi)*0.5,
                 seed=self.cfg.seed,
             )
 
@@ -210,29 +210,35 @@ class SpotlessSimulator:
             celltypes = layout.cell_type
             prototype_ids = layout.prototype_id
 
-        # ── Path B: original random generation ────────────────────────────
+        # ── Path B: standard generation ───────────────────────────────────
         else:
+            max_area = (
+                max(m.mean_area for m in self.cfg.celltype_morphology.values())
+                if self.cfg.celltype_morphology else 50.0
+            )
+
             if self.nuc_polygons is None:
-                # generate centroids then nuclei using default morphology
-                from .spatial_patterns import get_background_point_pattern
-                max_area = (
-                    max(m.mean_area for m in self.cfg.celltype_morphology.values())
-                    if self.cfg.celltype_morphology else 50.0
-                )
+                # 1. Sample centroid positions on a jittered hex grid
                 centroids = get_background_point_pattern(
-                    n_points=int(self.cfg.n_cells * 1.5),
+                    n_points=self.cfg.n_cells,
                     max_area=max_area,
                     canvas_size=self.cfg.canvas_size,
                     seed=self.cfg.seed,
                 )
-                from .spatial_patterns import compute_orientations
-                orientations = compute_orientations(
-                    points=centroids, mode="random", seed=self.cfg.seed
+                # 2. Assign cell types spatially
+                celltypes = generate_celltypes(
+                    n_cells=self.cfg.n_cells,
+                    ct_def=self.cfg.celltype_def,
+                    positions=centroids,
+                    continuity=self.cfg.continuity,
+                    fuzziness=self.cfg.fuzziness,
+                    seed=self.cfg.seed,
                 )
-                self.nuc_polygons = generate_nuc_polygons(
-                    cell_centroids=centroids,
-                    mean_area=max_area,
-                    orientations=orientations,
+                # 3. Generate nuclei per cell type using MorphologySpec
+                nuc_polygons = generate_nuclei_by_celltype(
+                    positions=centroids,
+                    cell_types=celltypes,
+                    celltype_morphology=self.cfg.celltype_morphology,
                     seed=self.cfg.seed,
                 )
             else:
@@ -240,28 +246,34 @@ class SpotlessSimulator:
                     raise ValueError(
                         "nuc_polygons must be a list of shapely Polygon objects"
                     )
+                # Use provided polygons as-is; derive positions from centroids
+                nuc_polygons = self.nuc_polygons
+                positions = np.array(
+                    [[p.centroid.x, p.centroid.y] for p in nuc_polygons]
+                )
+                celltypes = generate_celltypes(
+                    n_cells=len(nuc_polygons),
+                    ct_def=self.cfg.celltype_def,
+                    positions=positions,
+                    continuity=self.cfg.continuity,
+                    fuzziness=self.cfg.fuzziness,
+                    seed=self.cfg.seed,
+                )
 
-            self.cell_indices, nuc_polygons = select_largest_components(
-                polygons=self.nuc_polygons,
-                radius=self.cfg.buffer_radius,
-                n_required=self.cfg.n_cells,
-                seed=self.cfg.seed,
-            )
-
-            celltypes = generate_celltypes(
-                n_cells=self.cfg.n_cells,
-                ct_def=self.cfg.celltype_def,
-                seed=self.cfg.seed,
-            )
             prototype_ids = np.zeros(len(nuc_polygons), dtype=int)
 
-        self.nuc_polygons = nuc_polygons
-
         # ── Shared: Voronoi → cell polygons ───────────────────────────────
+        ct_exp_ratio = {
+            k: v.expansion_ratio if v.expansion_ratio is not None else self.cfg.expansion_ratio
+            for k, v in self.cfg.celltype_morphology.items()
+        }
+        d_cells = get_expansion_radius(nuc_polygons=nuc_polygons, 
+                                       celltype_labels=celltypes, 
+                                       celltype_ratios=ct_exp_ratio)
+
+        nuc_polygons, cell_polygons = nuclei_to_cells_voronoi(nuc_polygons, d_cells=d_cells)
+        self.nuc_polygons = nuc_polygons
         nuc_gs = gpd.GeoSeries(nuc_polygons)
-        cell_polygons = gpd.GeoSeries(
-            nuclei_to_cells_voronoi(nuc_polygons, d_cell=self.cfg.d_cell)
-        )
 
         n_cells = len(nuc_polygons)
 
@@ -325,7 +337,8 @@ class SpotlessSimulator:
             celltype_col="celltype",
             scale_col="scale",
             celltypes=self.cfg.celltype_names,
-            seed=self.cfg.seed
+            seed=self.cfg.seed, 
+            total_counts=self.cfg.total_counts
         )
         
         if inplace:

@@ -109,8 +109,6 @@ class SimulationConfig:
         If summing to n_cells, interpreted as counts.
     buffer_radius : float
         Radius for neighborhood connectivity (µm)
-    d_cell : float
-        Distance from nucleus to cell boundary (µm)
     
     # Gene Expression Parameters
     n_genes : int
@@ -135,6 +133,8 @@ class SimulationConfig:
         Probability of transcript leakage per celltype
     leak_dist_factor : float
         Multiplier for maximum leakage distance (relative to cell radius)
+    total_transcript_counts: int
+        (Optional) the total amount of transcripts sampled
     
     # Internal (auto-computed)
     _celltype_names : List[str]
@@ -152,7 +152,9 @@ class SimulationConfig:
         default_factory=lambda: [0.4, 0.3, 0.3]
     )
     buffer_radius: float = 15.0  # µm
-    d_cell: float = 5.0          # µm, nucleus to cell boundary
+    expansion_ratio: float = 1.5          # ratio between equivalent polygon radius and cell radius
+    continuity: float = 100.0    # avg cells per territory seed; higher = larger spatial blobs
+    fuzziness: float = 0.0       # boundary blur between cell type regions; [0, 1)
     celltype_morphology: Dict[str, MorphologySpec] = field(default_factory=dict)
     
     # ========== Gene Expression ==========
@@ -168,6 +170,7 @@ class SimulationConfig:
     # ========== Transcript Behavior ==========
     leakage_by_celltype: Union[Dict[str, float], List[float], float] = 0.1
     leak_dist_factor: float = 1.0
+    total_counts: Optional[int] = None
     
     # ========== Internal ==========
     _celltype_names: List[str] = field(default_factory=list, init=False, repr=False)
@@ -183,14 +186,18 @@ class SimulationConfig:
         _validate_positive(self.n_cells, "n_cells")
         _validate_positive(self.n_celltype, "n_celltype")
         _validate_positive(self.buffer_radius, "buffer_radius")
-        _validate_positive(self.d_cell, "d_cell")
+        _validate_positive(self.expansion_ratio - 1, "expansion_ratio")
         _validate_positive(self.n_genes, "n_genes")
         _validate_positive(self.marker_cv, "marker_cv")
+        _validate_positive(self.marker_mu, "marker_mu")
         _validate_positive(self.silence_mu, "silence_mu")
         _validate_positive(self.silence_cv, "silence_cv")
         _validate_positive(self.theta_alpha, "theta_alpha")
         _validate_positive(self.theta_rate, "theta_rate")
         _validate_positive(self.leak_dist_factor, "leak_dist_factor")
+        _validate_positive(self.continuity, "continuity")
+        if not 0 <= self.fuzziness < 1:
+            raise ValueError(f"fuzziness must be in [0, 1), got {self.fuzziness}")
     
     def _normalize_celltype_params(self) -> None:
         """Normalize celltype-specific parameters to dict format."""
@@ -281,7 +288,9 @@ class SimulationConfig:
             f"  Cell types: {self.n_celltype}",
             f"  Cell type distribution: {self.celltype_def}",
             f"  Buffer radius: {self.buffer_radius} µm",
-            f"  Nucleus-to-cell distance: {self.d_cell} µm",
+            f"  Nucleus-to-cell expansion ratio: {self.expansion_ratio}",
+            f"  Spatial continuity: {self.continuity}",
+            f"  Boundary fuzziness: {self.fuzziness}",
             "",
             "Gene Expression:",
             f"  Total genes: {self.n_genes}",
@@ -318,6 +327,7 @@ class MorphologySpec:
     orientation_mode: str = "random"        # "random", "radial", "tangential", "aligned"
     orientation_noise: float = 0.1          # std in radians
     orientation_axis: Optional[float] = None  # for "aligned" mode only
+    expansion_ratio: Optional[float] = 2
 
 
 @dataclass  
