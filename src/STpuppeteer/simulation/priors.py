@@ -2,7 +2,8 @@
 Prior distributions for gene expression parameters.
 
 This module defines gamma priors for:
-- Marker gene expression (high mean)
+- Marker gene expression (high mean, celltype-specific)
+- Housekeeping gene expression (intermediate mean, consistent across celltypes)
 - Silent gene expression (low mean)
 - Negative binomial dispersion parameter (theta)
 """
@@ -40,7 +41,32 @@ def get_marker_gamma_prior(mu: float = 0.75, cv: float = 0.6) -> gamma:
     """
     alpha = 1.0 / (cv ** 2)
     scale = mu / alpha
-    return gamma(alpha, scale)
+    return gamma(alpha, scale=scale)
+
+
+def get_hk_gamma_prior(mu: float = 0.2, cv: float = 0.3) -> gamma:
+    """
+    Get gamma prior for housekeeping gene expression.
+
+    Housekeeping genes are expressed at a consistent intermediate level
+    across all celltypes — lower than marker genes, higher than silent genes.
+    Low CV (0.3) enforces tight, consistent expression across genes.
+
+    Parameters
+    ----------
+    mu : float
+        Mean expression level (scale-normalized); default 0.3
+    cv : float
+        Coefficient of variation; default 0.3 (tight, consistent)
+
+    Returns
+    -------
+    scipy.stats.gamma
+        gamma distribution for housekeeping expression
+    """
+    alpha = 1.0 / (cv ** 2)
+    scale = mu / alpha
+    return gamma(alpha, scale=scale)
 
 
 def get_silence_gamma_prior(mu: float = 0.05, cv: float = 1.0) -> gamma:
@@ -67,7 +93,7 @@ def get_silence_gamma_prior(mu: float = 0.05, cv: float = 1.0) -> gamma:
     """
     alpha = 1.0 / (cv ** 2)
     scale = mu / alpha
-    return gamma(alpha, scale)
+    return gamma(alpha, scale=scale)
 
 
 def get_theta_gamma_prior(alpha: float = 2.0, rate: float = 1.0) -> gamma:
@@ -95,5 +121,5 @@ def get_theta_gamma_prior(alpha: float = 2.0, rate: float = 1.0) -> gamma:
     Typical values: alpha=2, rate=1 gives mean=2, variance=2.
     This produces moderate overdispersion typical of scRNA-seq.
     """
-    return gamma(alpha, 1/rate)
+    return gamma(alpha, scale = 1/rate)
 

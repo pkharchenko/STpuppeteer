@@ -147,6 +147,8 @@ class SpotlessSimulator:
             n_markers=self.cfg.n_markers,
             marker_mu=self.cfg.marker_mu,
             marker_cv=self.cfg.marker_cv,
+            hk_mu=self.cfg.hk_mu,
+            hk_cv=self.cfg.hk_cv,
             silence_mu=self.cfg.silence_mu,
             silence_cv=self.cfg.silence_cv,
             theta_alpha=self.cfg.theta_alpha,
@@ -188,10 +190,11 @@ class SpotlessSimulator:
             # max nucleus area across all cell types for Poisson disk spacing
             if self.cfg.celltype_morphology:
                 max_area = max(
-                    m.mean_area for m in self.cfg.celltype_morphology.values()
+                    m.resolve(self.cfg.default_morphology).mean_area
+                    for m in self.cfg.celltype_morphology.values()
                 )
             else:
-                max_area = 50.0
+                max_area = self.cfg.default_morphology.resolve().mean_area
 
             layout = insert_prototypes(
                 instances=prototype_instances,
@@ -214,8 +217,12 @@ class SpotlessSimulator:
         # ── Path B: standard generation ───────────────────────────────────
         else:
             max_area = (
-                max(m.mean_area for m in self.cfg.celltype_morphology.values())
-                if self.cfg.celltype_morphology else 50.0
+                max(
+                    m.resolve(self.cfg.default_morphology).mean_area
+                    for m in self.cfg.celltype_morphology.values()
+                )
+                if self.cfg.celltype_morphology
+                else self.cfg.default_morphology.resolve().mean_area
             )
 
             if self.nuc_polygons is None:

@@ -172,7 +172,7 @@ def generate_spec_nuclei(
     list of Polygon
         Nucleus polygon per cell.
     """
-    morph = instance.spec.morphology
+    morph = instance.spec.morphology.resolve()
     mode = morph.orientation_mode
 
     orientations = compute_orientations(

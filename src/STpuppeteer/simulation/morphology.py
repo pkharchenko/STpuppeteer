@@ -46,12 +46,14 @@ def generate_nuclei_by_celltype(
     list of Polygon
         Nucleus polygons in the same order as positions.
     """
-    default_morph = default_morphology if default_morphology is not None else MorphologySpec()
+    default_morph = (
+        default_morphology if default_morphology is not None else MorphologySpec.default()
+    ).resolve()
     nuclei: List[Optional[Polygon]] = [None] * len(positions)
 
     for ct in np.unique(cell_types):
         mask = np.where(cell_types == ct)[0]
-        morph = (celltype_morphology or {}).get(ct, default_morph)
+        morph = (celltype_morphology or {}).get(ct, default_morph).resolve(default_morph)
         ct_positions = positions[mask]
 
         orientations = compute_orientations(
@@ -213,9 +215,11 @@ def get_expansion_radius(
     List[float]
         Buffer expansion radius for each nucleus polygon.
     """
-    default_morph = default_morphology if default_morphology is not None else MorphologySpec()
+    default_morph = (
+        default_morphology if default_morphology is not None else MorphologySpec.default()
+    ).resolve()
     celltype_ratios = {
-        ct: (celltype_morphology or {}).get(ct, default_morph).expansion_ratio
+        ct: (celltype_morphology or {}).get(ct, default_morph).resolve(default_morph).expansion_ratio
         for ct in np.unique(celltype_labels)
     }
 

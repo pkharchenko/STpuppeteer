@@ -75,6 +75,104 @@ def _normalize_celltype_dict(
             f"{param_name} must be int, float, list, or dict, got {type(values).__name__}"
         )
 
+_MORPHOLOGY_HARDCODED_DEFAULTS: Dict[str, Any] = {
+    "mean_area": 50.0,
+    "cv_area": 0.3,
+    "elongation": 1.0,
+    "boundary_noise_apt": 0.1,
+    "n_vertices": 12,
+    "orientation_mode": "random",
+    "orientation_noise": 0.1,
+    "orientation_axis": None,   # None is a valid "no-axis" value for non-aligned modes
+    "expansion_ratio": 1.6,
+}
+
+
+@dataclass
+class MorphologySpec:
+    """
+    Morphological parameters for a cell population.
+
+    All fields default to ``None``, meaning *inherit from the default*.
+    Use :meth:`resolve` to obtain a fully-populated spec before passing
+    values to geometry routines.  Use :meth:`default` to create a spec
+    pre-filled with the standard hard-coded values.
+
+    Examples
+    --------
+    # Full default spec (all standard values):
+    morph = MorphologySpec.default()
+
+    # Partial spec — only overrides mean_area; everything else inherits:
+    morph = MorphologySpec(mean_area=120.0)
+
+    # Resolve against a custom default:
+    resolved = morph.resolve(default=MorphologySpec(mean_area=80.0, cv_area=0.5))
+    # → mean_area=120.0, cv_area=0.5, rest from _MORPHOLOGY_HARDCODED_DEFAULTS
+    """
+    mean_area:          Optional[float] = None
+    cv_area:            Optional[float] = None
+    elongation:         Optional[float] = None
+    boundary_noise_apt: Optional[float] = None
+    n_vertices:         Optional[int]   = None
+    orientation_mode:   Optional[str]   = None   # "random", "radial", "tangential", "aligned"
+    orientation_noise:  Optional[float] = None   # std in radians
+    orientation_axis:   Optional[float] = None   # for "aligned" mode only (None = no axis)
+    expansion_ratio:    Optional[float] = None   # cell radius / nucleus radius
+
+    # ------------------------------------------------------------------
+    @classmethod
+    def default(cls) -> "MorphologySpec":
+        """Return a fully-populated spec with the standard hard-coded values."""
+        return cls(**_MORPHOLOGY_HARDCODED_DEFAULTS)
+
+    def resolve(self, default: Optional["MorphologySpec"] = None) -> "MorphologySpec":
+        """
+        Return a fully-populated ``MorphologySpec``.
+
+        ``None`` fields are filled first from *default* (if provided),
+        then from :data:`_MORPHOLOGY_HARDCODED_DEFAULTS`.  ``orientation_axis``
+        is special: ``None`` is a valid "no axis" value, so it is only
+        replaced by *default*'s value when that value is not ``None``
+        itself — matching the same rule as every other field.
+
+        Parameters
+        ----------
+        default : MorphologySpec, optional
+            Base spec to inherit ``None`` fields from.
+
+        Returns
+        -------
+        MorphologySpec
+            A new instance with no ``None`` fields (except possibly
+            ``orientation_axis``, which legitimately stays ``None`` when
+            neither *self* nor *default* nor the hard-coded defaults
+            supply a value).
+        """
+        from dataclasses import fields as _fields
+        kwargs: Dict[str, Any] = {}
+        for f in _fields(self):
+            val = getattr(self, f.name)
+            if val is None:
+                # Try the provided default
+                if default is not None:
+                    fallback = getattr(default, f.name)
+                    if fallback is not None:
+                        val = fallback
+                # Fall back to hard-coded defaults
+                if val is None:
+                    val = _MORPHOLOGY_HARDCODED_DEFAULTS.get(f.name)
+            kwargs[f.name] = val
+        return MorphologySpec(**kwargs)
+
+    def _validate_basic_params(self) -> None:
+        """Validate basic numeric parameters (call after resolve)."""
+        _validate_positive(self.mean_area, "mean_area")
+        _validate_positive(self.cv_area, "cv_area")
+        _validate_positive(self.elongation, "elongation")
+        _validate_probability(self.boundary_noise_apt, "boundary_noise_apt")
+        _validate_positive(self.n_vertices, "n_vertices")
+        _validate_positive(self.expansion_ratio - 1, "expansion_ratio")
 
 @dataclass
 class SimulationConfig:
@@ -126,6 +224,10 @@ class SimulationConfig:
         Mean expression for marker genes
     marker_cv : float
         Coefficient of variation for marker genes
+    hk_mu : float
+        Mean expression for housekeeping genes (intermediate, consistent across celltypes)
+    hk_cv : float
+        Coefficient of variation for housekeeping genes (low, e.g. 0.3)
     silence_mu : float
         Mean expression for silent genes
     silence_cv : float
@@ -161,13 +263,15 @@ class SimulationConfig:
     continuity: float = 0.05    # avg proportion of cells per territory seed; higher = larger spatial blobs
     fuzziness: float = 0.01       # boundary blur between cell type regions; [0, 1)
     celltype_morphology: Dict[str, MorphologySpec] = field(default_factory=dict)
-    default_morphology: "MorphologySpec" = field(default_factory=lambda: MorphologySpec())
+    default_morphology: "MorphologySpec" = field(default_factory=MorphologySpec.default)
     
     # ========== Gene Expression ==========
     n_genes: int = 300
     n_markers: Union[Dict[str, int], List[int], int] = 50
     marker_mu: float = 0.75
     marker_cv: float = 0.6
+    hk_mu: float = 0.2
+    hk_cv: float = 0.3
     silence_mu: float = 0.05
     silence_cv: float = 1.0
     theta_alpha: float = 2.0
@@ -320,28 +424,6 @@ class SimulationConfig:
         )
 
 
-@dataclass
-class MorphologySpec:
-    """Morphological parameters for a cell population."""
-    mean_area: float = 50.0
-    cv_area: float = 0.3
-    elongation: float = 1.0
-    boundary_noise_apt: float = 0.1
-    n_vertices: int = 12
-    orientation_mode: str = "random"        # "random", "radial", "tangential", "aligned"
-    orientation_noise: float = 0.1          # std in radians
-    orientation_axis: Optional[float] = None  # for "aligned" mode only
-    expansion_ratio: float = 1.6          # ratio between equivalent polygon radius and cell radius
-
-    def _validate_basic_params(self) -> None:
-        """Validate basic numeric parameters."""
-        _validate_positive(self.mean_area, "mean_area")
-        _validate_positive(self.cv_area, "cv_area")
-        _validate_positive(self.elongation, "elongation")
-        _validate_probability(self.boundary_noise_apt, "boundary_noise_apt")
-        _validate_positive(self.n_vertices, "n_vertices")
-        _validate_positive(self.expansion_ratio - 1, "expansion_ratio")
-
 @dataclass  
 class PrototypeSpec:
     """
@@ -351,7 +433,7 @@ class PrototypeSpec:
     pattern: str                            # "cluster", "ring", "chain"
     pattern_params: Dict[str, Any]          # pattern-specific params e.g. radius, inner_radius
     cell_type_composition: Dict[str, float] # e.g. {"tumor": 0.7, "Tcell": 0.3}
-    morphology: MorphologySpec = field(default_factory=MorphologySpec)
+    morphology: MorphologySpec = field(default_factory=MorphologySpec.default)
     n_cells: int = 30                       # cells to place for this spec
     spatial_bias: Optional[Dict[str, Dict]] = None  # e.g. {"tumor": {"offset": (-0.5, 0)}}
 

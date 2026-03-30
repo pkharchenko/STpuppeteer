@@ -13,6 +13,7 @@ import pandas as pd
 
 from .priors import (
     get_marker_gamma_prior,
+    get_hk_gamma_prior,
     get_silence_gamma_prior,
     get_theta_gamma_prior
 )
@@ -23,6 +24,8 @@ def generate_gene_parameters(
     n_markers: Dict[str, int],
     marker_mu: float = 0.75,
     marker_cv: float = 0.6,
+    hk_mu: float = 0.2,
+    hk_cv: float = 0.3,
     silence_mu: float = 0.05,
     silence_cv: float = 1.0,
     theta_alpha: float = 2.0,
@@ -33,14 +36,14 @@ def generate_gene_parameters(
 ) -> pd.DataFrame:
     """
     Generate gene-level parameters for negative binomial expression model.
-    
+
     For each celltype, samples:
     - theta: dispersion parameter (from gamma prior) for all genes
     - mu: mean expression (from gamma prior), with different priors for:
-      * Marker genes for this celltype
-      * Housekeeping genes
-      * Silent genes (all others)
-    
+      * Marker genes for this celltype (high, celltype-specific)
+      * Housekeeping genes (intermediate, consistent across celltypes)
+      * Silent genes (low, near-zero background)
+
     Parameters
     ----------
     n_genes : int
@@ -51,6 +54,10 @@ def generate_gene_parameters(
         Mean expression for marker genes
     marker_cv : float
         Coefficient of variation for marker genes
+    hk_mu : float
+        Mean expression for housekeeping genes (intermediate level)
+    hk_cv : float
+        Coefficient of variation for housekeeping genes (low, for consistency)
     silence_mu : float
         Mean expression for silent genes
     silence_cv : float
@@ -85,6 +92,9 @@ def generate_gene_parameters(
     >>> gpar.shape
     (200, 6)  # feature_name, gene_type, ct_0_mu, ct_0_theta, ct_1_mu, ct_1_theta
     """
+    
+    rng = np.random.default_rng(seed)
+                                
     # Validate inputs
     total_markers = sum(n_markers.values())
     if total_markers > n_genes:
@@ -96,43 +106,44 @@ def generate_gene_parameters(
     n_housekeeping = n_genes - total_markers
     
     # Build prior distributions
-    mu_marker_prior = get_marker_gamma_prior(marker_mu, marker_cv)
+    mu_marker_prior  = get_marker_gamma_prior(marker_mu, marker_cv)
+    mu_hk_prior      = get_hk_gamma_prior(hk_mu, hk_cv)
     mu_silence_prior = get_silence_gamma_prior(silence_mu, silence_cv)
-    theta_prior = get_theta_gamma_prior(theta_alpha, theta_rate)
-    
+    theta_prior      = get_theta_gamma_prior(theta_alpha, theta_rate)
+
     # Generate feature names
     feature_names = _generate_feature_names(n_markers, n_housekeeping)
     gene_types = _infer_gene_types(feature_names)
-    
+
     # Initialize dataframe
     gpar_df = pd.DataFrame({
         feature_name_col: feature_names,
         gene_type_col: gene_types
     })
-    
+
+    is_hk = gpar_df[gene_type_col] == "hk"
+    n_hk  = int(is_hk.sum())
+
     celltypes = list(n_markers.keys())
-    
+
     # Sample parameters for each celltype
     for ct in celltypes:
         # Theta: same prior for all genes
-        gpar_df[f"{ct}_theta"] = (
-            theta_prior.rvs((n_genes,), random_state=seed)
-        )
-        
-        # Mu: start with silence prior for all genes
-        gpar_df[f"{ct}_mu"] = (
-            mu_silence_prior.rvs((n_genes,), random_state=seed)
-        )
-        
-        # Overwrite with marker prior for expressed genes (markers + housekeeping)
-        is_expressed = gpar_df[gene_type_col].isin([f"{ct}_mkr", "hk"])
-        n_expressed = int(is_expressed.sum())
-        
-        if n_expressed > 0:
-            gpar_df.loc[is_expressed, f"{ct}_mu"] = (
-                mu_marker_prior.rvs((n_expressed,), random_state=seed)
-            )
-    
+        gpar_df[f"{ct}_theta"] = theta_prior.rvs((n_genes,), random_state=rng)
+
+        # Mu: silence prior as baseline for all genes
+        gpar_df[f"{ct}_mu"] = mu_silence_prior.rvs((n_genes,), random_state=rng)
+
+        # Housekeeping: intermediate, consistent level (shared across all celltypes)
+        if n_hk > 0:
+            gpar_df.loc[is_hk, f"{ct}_mu"] = mu_hk_prior.rvs((n_hk,), random_state=rng)
+
+        # Marker genes for this celltype: high, celltype-specific expression
+        is_mkr = gpar_df[gene_type_col] == f"{ct}_mkr"
+        n_mkr  = int(is_mkr.sum())
+        if n_mkr > 0:
+            gpar_df.loc[is_mkr, f"{ct}_mu"] = mu_marker_prior.rvs((n_mkr,), random_state=rng)
+
     return gpar_df
 
 
