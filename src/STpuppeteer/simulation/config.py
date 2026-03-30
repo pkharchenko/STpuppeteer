@@ -103,18 +103,25 @@ class SimulationConfig:
         Number of cells to simulate
     n_celltype : int
         Number of distinct cell types
-    celltype_def : Union[Dict, List, float]
+    celltype_proportion : Union[Dict, List, float]
         Cell type proportions or counts. If dict, keys are celltype names.
         If list/float summing to 1.0, interpreted as proportions.
         If summing to n_cells, interpreted as counts.
-    buffer_radius : float
-        Radius for neighborhood connectivity (µm)
+    continuity: float
+        How much proportion should each blob on space take, proportion = continuity ** 2
+    fuzziness: float, 0-1
+        How "smooth" the cell type boudnaries are, 0 - smooth, 1 - completely random
     
     # Gene Expression Parameters
     n_genes : int
         Total number of genes to simulate
     n_markers : Union[Dict, List, int]
         Number of marker genes per celltype
+    ### A bit of intuition for those parameters ###
+    marker_mu: How much marker genes should express themselves on average
+    marker_cv: How consistent is mean expression **across genes**
+    theta_alpha/rate: How consisten is per gene expression **across cell** (alpha / rate = mean theta)
+    ### ======================================= ### 
     marker_mu : float
         Mean expression for marker genes
     marker_cv : float
@@ -148,14 +155,13 @@ class SimulationConfig:
     # ========== Cell/Tissue Structure ==========
     n_cells: int = 100
     n_celltype: int = 3
-    celltype_def: Union[Dict[str, float], List[float], float] = field(
+    celltype_proportion: Union[Dict[str, float], List[float], float] = field(
         default_factory=lambda: [0.4, 0.3, 0.3]
     )
-    buffer_radius: float = 15.0  # µm
-    expansion_ratio: float = 1.5          # ratio between equivalent polygon radius and cell radius
-    continuity: float = 100.0    # avg cells per territory seed; higher = larger spatial blobs
-    fuzziness: float = 0.0       # boundary blur between cell type regions; [0, 1)
+    continuity: float = 0.05    # avg proportion of cells per territory seed; higher = larger spatial blobs
+    fuzziness: float = 0.01       # boundary blur between cell type regions; [0, 1)
     celltype_morphology: Dict[str, MorphologySpec] = field(default_factory=dict)
+    default_morphology: "MorphologySpec" = field(default_factory=lambda: MorphologySpec())
     
     # ========== Gene Expression ==========
     n_genes: int = 300
@@ -185,8 +191,6 @@ class SimulationConfig:
         """Validate basic numeric parameters."""
         _validate_positive(self.n_cells, "n_cells")
         _validate_positive(self.n_celltype, "n_celltype")
-        _validate_positive(self.buffer_radius, "buffer_radius")
-        _validate_positive(self.expansion_ratio - 1, "expansion_ratio")
         _validate_positive(self.n_genes, "n_genes")
         _validate_positive(self.marker_cv, "marker_cv")
         _validate_positive(self.marker_mu, "marker_mu")
@@ -195,7 +199,8 @@ class SimulationConfig:
         _validate_positive(self.theta_alpha, "theta_alpha")
         _validate_positive(self.theta_rate, "theta_rate")
         _validate_positive(self.leak_dist_factor, "leak_dist_factor")
-        _validate_positive(self.continuity, "continuity")
+        if not 0 < self.continuity <= 1:
+            raise ValueError(f"Continuity must be in (0, 1], got {self.continuity}")
         if not 0 <= self.fuzziness < 1:
             raise ValueError(f"fuzziness must be in [0, 1), got {self.fuzziness}")
     
@@ -204,15 +209,15 @@ class SimulationConfig:
         self.n_markers = _normalize_celltype_dict(
             self.n_markers, self.n_celltype, "n_markers"
         )
-        self.celltype_def = _normalize_celltype_dict(
-            self.celltype_def, self.n_celltype, "celltype_def"
+        self.celltype_proportion = _normalize_celltype_dict(
+            self.celltype_proportion, self.n_celltype, "celltype_proportion"
         )
         self.leakage_by_celltype = _normalize_celltype_dict(
             self.leakage_by_celltype, self.n_celltype, "leakage_by_celltype"
         )
         
         # Cache celltype names
-        self._celltype_names = list(self.celltype_def.keys())
+        self._celltype_names = list(self.celltype_proportion.keys())
         
         # Validate leakage probabilities
         for ct, prob in self.leakage_by_celltype.items():
@@ -235,13 +240,13 @@ class SimulationConfig:
                 f"Consider increasing n_genes or decreasing n_markers."
             )
     
-    def validate_celltype_def(self) -> None:
+    def validate_celltype_proportion(self) -> None:
         """
-        Validate and normalize celltype_def to ensure it's consistent with n_cells.
+        Validate and normalize celltype_proportion to ensure it's consistent with n_cells.
         
         Converts proportions to counts or validates counts sum to n_cells.
         """
-        values = list(self.celltype_def.values())
+        values = list(self.celltype_proportion.values())
         total = sum(values)
         
         # Check if proportions (sum to 1.0) or counts (sum to n_cells)
@@ -251,10 +256,10 @@ class SimulationConfig:
         elif abs(total - self.n_cells) < 1e-6:
             # Counts: validate all are integers
             if not all(isinstance(v, int) or v.is_integer() for v in values):
-                raise ValueError("celltype_def counts must be integers")
+                raise ValueError("celltype_proportion counts must be integers")
         else:
             raise ValueError(
-                f"celltype_def values must sum to 1.0 (proportions) or "
+                f"celltype_proportion values must sum to 1.0 (proportions) or "
                 f"n_cells ({self.n_cells}), got {total}"
             )
     
@@ -286,11 +291,10 @@ class SimulationConfig:
             "Cell/Tissue Structure:",
             f"  Cells: {self.n_cells}",
             f"  Cell types: {self.n_celltype}",
-            f"  Cell type distribution: {self.celltype_def}",
-            f"  Buffer radius: {self.buffer_radius} µm",
-            f"  Nucleus-to-cell expansion ratio: {self.expansion_ratio}",
+            f"  Cell type distribution: {self.celltype_proportion}",
             f"  Spatial continuity: {self.continuity}",
             f"  Boundary fuzziness: {self.fuzziness}",
+            f"  Default morphology: {self.default_morphology}",
             "",
             "Gene Expression:",
             f"  Total genes: {self.n_genes}",
@@ -327,8 +331,16 @@ class MorphologySpec:
     orientation_mode: str = "random"        # "random", "radial", "tangential", "aligned"
     orientation_noise: float = 0.1          # std in radians
     orientation_axis: Optional[float] = None  # for "aligned" mode only
-    expansion_ratio: Optional[float] = 2
+    expansion_ratio: float = 1.6          # ratio between equivalent polygon radius and cell radius
 
+    def _validate_basic_params(self) -> None:
+        """Validate basic numeric parameters."""
+        _validate_positive(self.mean_area, "mean_area")
+        _validate_positive(self.cv_area, "cv_area")
+        _validate_positive(self.elongation, "elongation")
+        _validate_probability(self.boundary_noise_apt, "boundary_noise_apt")
+        _validate_positive(self.n_vertices, "n_vertices")
+        _validate_positive(self.expansion_ratio - 1, "expansion_ratio")
 
 @dataclass  
 class PrototypeSpec:

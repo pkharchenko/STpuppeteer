@@ -10,7 +10,7 @@ SIMULATION WORKFLOW (High-Level)
 
   ┌───────────────────────────────────────────────────────────────────┐
   │                       CONFIGURATION                               │
-  │   n_cells, n_genes, n_celltypes, celltype_def, canvas_size,      │
+  │   n_cells, n_genes, n_celltypes, celltype_proportion, canvas_size,      │
   │   n_markers, marker_mu, leakage_by_celltype, seed, ...           │
   └────────────────────────┬──────────────────────────────────────────┘
                            │
@@ -232,7 +232,7 @@ config = SimulationConfig(
     n_celltype=3,
     n_markers=[100, 80, 60],        # Per celltype
     leakage_by_celltype=[0.1, 0.15, 0.05],
-    celltype_def={"TypeA": 0.5, "TypeB": 0.3, "TypeC": 0.2}
+    celltype_proportion={"TypeA": 0.5, "TypeB": 0.3, "TypeC": 0.2}
 )
 
 Step-by-Step

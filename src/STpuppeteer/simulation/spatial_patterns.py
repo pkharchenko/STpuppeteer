@@ -14,6 +14,7 @@ compute_orientations : Per-cell orientation vectors.
 import numpy as np
 import warnings
 import shapely
+from scipy.spatial import KDTree
 from typing import Optional
 
 def place_cluster(
@@ -145,6 +146,21 @@ def _hex_grid_points(
     )
     return pts[inside]
 
+def _filter_sort_candidate_by_distance(
+    existing_points, 
+    candidates,
+    cutoff: float = 0.5
+):
+    
+    tree = KDTree(existing_points)
+    dist, _ = tree.query(candidates, k=1)
+
+    cutoff_mask = dist >= cutoff
+    cand_fil = candidates[cutoff_mask]
+    dist_fil = dist[cutoff_mask]
+
+    return cand_fil[np.argsort(-dist_fil)]
+
 
 def get_background_point_pattern(
     n_points: int,
@@ -182,14 +198,40 @@ def get_background_point_pattern(
     spacing = np.sqrt(max_area / np.pi) * 2.0  # ≈ cell diameter
     pts = _hex_grid_points(canvas_size, spacing, jitter_factor, rng)
 
-    if len(pts) < n_points:
-        raise ValueError(
-            f"Canvas too small: only {len(pts)} grid positions for {n_points} cells. "
-            f"Increase canvas_size or reduce n_cells."
+    if len(pts) >= n_points:
+        idx = rng.choice(len(pts), size=n_points, replace=False)
+        return pts[idx]
+
+    # Step 2: hex grid didn't provide enough — top up with random uniform
+    # sampling in the free area
+    n_missing = n_points - len(pts)
+    warnings.warn(
+        f"Hex grid provides only {len(pts)}/{n_points} background positions. "
+        f"Filling remaining {n_missing} with random sampling in the free area."
+    )
+    extra: list = []
+    n_attempts = 0
+    while len(extra) < n_missing and n_attempts < 20:
+        candidates = rng.uniform(0, canvas_size, size=(n_missing * 10, 2))
+        if len(extra) > 0:
+            existing_points = np.stack([pts, np.array(extra)])
+        else:
+            existing_points = pts
+        candidates_filtered = _filter_sort_candidate_by_distance(existing_points=existing_points, 
+                                                        candidates=candidates, 
+                                                        cutoff=0.5)
+        extra.extend(candidates_filtered.tolist())
+        n_attempts += 1
+
+    extra_arr = np.array(extra[:n_missing]) if extra else np.empty((0, 2))
+
+    if len(extra_arr) < n_missing:
+        warnings.warn(
+            f"Could only place {len(pts) + len(extra_arr)}/{n_points} background cells. "
+            f"Consider increasing canvas_size or reducing n_cells/prototypes."
         )
 
-    idx = rng.choice(len(pts), size=n_points, replace=False)
-    return pts[idx]
+    return np.vstack([pts, extra_arr]) if len(extra_arr) > 0 else pts
 
 
 def sample_outside(
@@ -263,7 +305,10 @@ def sample_outside(
         free = ~shapely.within(
             shapely.points(candidates[:, 0], candidates[:, 1]), union_exclusion
         )
-        extra.extend(candidates[free].tolist())
+        candidates_filtered = _filter_sort_candidate_by_distance(existing_points=np.stack([pts, extra]), 
+                                                        candidates=candidates[free], 
+                                                        cutoff=0.5)
+        extra.extend(candidates_filtered.tolist())
         n_attempts += 1
 
     extra_arr = np.array(extra[:n_missing]) if extra else np.empty((0, 2))

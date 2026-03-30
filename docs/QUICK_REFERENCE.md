@@ -33,8 +33,7 @@ config = SimulationConfig(
     # Cell/Tissue (all distances in µm)
     n_cells=200,
     n_celltype=3,
-    celltype_def=[0.5, 0.3, 0.2],  # Proportions (must sum to 1)
-    buffer_radius=15.0,             # Neighborhood connectivity
+    celltype_proportion=[0.5, 0.3, 0.2],  # Proportions (must sum to 1)
     d_cell=5.0,                     # Nucleus to cell boundary
     
     # Genes
@@ -84,7 +83,7 @@ print(sim.trs_df.head())            # Transcript locations
 |-----------|------|---------|-------------|
 | `n_cells` | int | 100 | Number of cells |
 | `n_celltype` | int | 3 | Number of cell types |
-| `celltype_def` | list/dict | [0.4,0.3,0.3] | Cell type proportions or counts |
+| `celltype_proportion` | list/dict | [0.4,0.3,0.3] | Cell type proportions or counts |
 | `buffer_radius` | float | 15.0 | Connectivity radius (µm) |
 | `d_cell` | float | 5.0 | Nucleus-to-cell distance (µm) |
 
@@ -139,13 +138,13 @@ config = SimulationConfig(
 
 ```python
 # Proportions (sum to 1.0)
-celltype_def=[0.5, 0.3, 0.2]
+celltype_proportion=[0.5, 0.3, 0.2]
 
 # Counts (sum to n_cells)
-celltype_def=[50, 30, 20]  # if n_cells=100
+celltype_proportion=[50, 30, 20]  # if n_cells=100
 
 # Explicit dictionary
-celltype_def={"TypeA": 50, "TypeB": 30, "TypeC": 20}
+celltype_proportion={"TypeA": 50, "TypeB": 30, "TypeC": 20}
 ```
 
 ### Accessing Results
@@ -276,13 +275,13 @@ config = SimulationConfig(
 )
 ```
 
-### "celltype_def values must sum to 1.0 or n_cells"
+### "celltype_proportion values must sum to 1.0 or n_cells"
 ```python
 # Proportions must sum to 1.0
-celltype_def=[0.5, 0.3, 0.2]  # ✓
+celltype_proportion=[0.5, 0.3, 0.2]  # ✓
 
 # OR counts must sum to n_cells
-celltype_def=[50, 30, 20]  # If n_cells=100 ✓
+celltype_proportion=[50, 30, 20]  # If n_cells=100 ✓
 ```
 
 ### "Must run initialize_cells() first"

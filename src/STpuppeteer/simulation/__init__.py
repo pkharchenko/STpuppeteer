@@ -51,7 +51,7 @@ io
     Save/load operations
 """
 
-from .config import SimulationConfig, SpotlessConfig
+from .config import SimulationConfig, SpotlessConfig, MorphologySpec
 from .simulation import SpotlessSimulator
 from .cells import (
     generate_celltypes

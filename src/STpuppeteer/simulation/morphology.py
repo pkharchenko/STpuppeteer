@@ -20,6 +20,7 @@ def generate_nuclei_by_celltype(
     positions: np.ndarray,
     cell_types: np.ndarray,
     celltype_morphology: Dict[str, MorphologySpec],
+    default_morphology: Optional[MorphologySpec] = None,
     seed: int = 42,
 ) -> List[Polygon]:
     """
@@ -45,7 +46,7 @@ def generate_nuclei_by_celltype(
     list of Polygon
         Nucleus polygons in the same order as positions.
     """
-    default_morph = MorphologySpec()
+    default_morph = default_morphology if default_morphology is not None else MorphologySpec()
     nuclei: List[Optional[Polygon]] = [None] * len(positions)
 
     for ct in np.unique(cell_types):
@@ -186,7 +187,8 @@ def _create_regular_polygon(
 def get_expansion_radius(
     nuc_polygons: List[Polygon],
     celltype_labels: List[str],
-    celltype_ratios: Optional[Dict]
+    celltype_morphology: Dict[str, MorphologySpec],
+    default_morphology: Optional[MorphologySpec] = None,
 ) -> List[float]:
     """
     Compute the expansion buffer radius for each nucleus polygon.
@@ -211,6 +213,11 @@ def get_expansion_radius(
     List[float]
         Buffer expansion radius for each nucleus polygon.
     """
+    default_morph = default_morphology if default_morphology is not None else MorphologySpec()
+    celltype_ratios = {
+        ct: (celltype_morphology or {}).get(ct, default_morph).expansion_ratio
+        for ct in np.unique(celltype_labels)
+    }
 
     poly_area = np.array([p.area for p in nuc_polygons])
     eq_radius = np.sqrt(poly_area / np.pi)

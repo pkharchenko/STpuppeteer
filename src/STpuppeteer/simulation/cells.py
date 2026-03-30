@@ -18,9 +18,9 @@ from scipy.spatial import KDTree  # [ADDED] needed for spatial celltype assignme
 
 def generate_celltypes(
     n_cells: int,
-    ct_def: Dict[str, Union[int, float]],
+    ct_prop: Dict[str, Union[int, float]],
     positions: Optional[np.ndarray] = None,  # [ADDED] (n, 2) cell positions for spatial assignment
-    continuity: float = 100.0,               # [ADDED] avg cells per territory center; higher = bigger blobs
+    continuity: float = 0.3,                # proportion of total cells each territory seed claims; in (0, 1]
     fuzziness: float = 0.0,                  # [ADDED] boundary blur; 0 = sharp, approaches 1 = random
     seed: Optional[int] = None,
 ) -> np.ndarray:
@@ -40,15 +40,15 @@ def generate_celltypes(
     ----------
     n_cells : int
         Total number of cells.
-    ct_def : dict
+    ct_prop : dict
         Cell type definition. Keys are celltype names, values are either:
         - Integers (counts): must sum to n_cells
         - Floats (proportions): must sum to 1.0
     positions : np.ndarray of shape (n_cells, 2), optional
         Cell centroid positions. If None, random assignment is used.
     continuity : float, optional
-        Average number of cells per territory seed. Larger = fewer seeds =
-        bigger blobs = higher spatial continuity. Default 100.
+        Proportion of total cells each territory seed claims; in (0, 1].
+        Higher = larger blobs. n_seeds ∝ prop_k / continuity². Default 0.3.
     fuzziness : float, optional
         Fraction of boundary cells to swap labels between. 0 = sharp
         boundaries, approaches 1 = very fuzzy. Must be in [0, 1). Default 0.
@@ -68,9 +68,9 @@ def generate_celltypes(
     """
     rng = np.random.default_rng(seed)
 
-    # ── Validate and normalize ct_def to proportions ──────────────────────
-    keys = list(ct_def.keys())
-    vals = np.array(list(ct_def.values()), dtype=float)
+    # ── Validate and normalize ct_prop to proportions ──────────────────────
+    keys = list(ct_prop.keys())
+    vals = np.array(list(ct_prop.values()), dtype=float)
 
     if np.allclose(vals, vals.astype(int)):
         # Integer counts
@@ -108,8 +108,9 @@ def generate_celltypes(
         prop_dict = dict(zip(keys, proportions))
 
         # Step 1 — number of seeds per cell type, at least 1 each
+        cont_prop = continuity ** 2
         ct_nseeds_dict = {
-            k: max(1, int(np.round((n_cells * prop_dict[k]) / continuity)))
+            k: int(np.clip(np.round(prop_dict[k]/cont_prop), a_min = 1, a_max = np.floor(n_cells * prop_dict[k])))
             for k in keys
         }
         ct_nseeds_list = [ct_nseeds_dict[k] for k in keys]

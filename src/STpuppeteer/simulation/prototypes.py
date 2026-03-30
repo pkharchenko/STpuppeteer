@@ -231,10 +231,11 @@ def insert_prototypes(
     instances: list,  # List[PrototypeSpecInstance | PrototypeSceneInstance]
     n_background: int,
     canvas_size: float,
-    ct_def: dict,
+    ct_prop: dict,
     max_area: float,
     celltype_morphology: Optional[dict] = None,
-    continuity: float = 100.0,
+    default_morphology=None,
+    continuity: float = 0.3,
     fuzziness: float = 0.0,
     d_cell_buffer: float = 5.0,
     seed: int = 42,
@@ -252,7 +253,7 @@ def insert_prototypes(
         Number of background cells to generate.
     canvas_size : float
         Side length of square canvas in µm.
-    ct_def : dict
+    ct_prop : dict
         Cell type definition passed to generate_celltypes for background cells.
     max_area : float
         Maximum nucleus area (used for Poisson disk spacing).
@@ -260,7 +261,8 @@ def insert_prototypes(
         Maps celltype name → MorphologySpec for per-type nucleus generation.
         Falls back to default MorphologySpec for missing cell types.
     continuity : float
-        Average cells per territory seed for spatial cell type assignment.
+        Proportion of total cells each territory seed claims; in (0, 1].
+        Higher = larger blobs. n_seeds ∝ prop_k / continuity².
     fuzziness : float
         Boundary blur for background cell type assignment; [0, 1).
     d_cell_buffer : float
@@ -318,7 +320,7 @@ def insert_prototypes(
     # ── 4. Assign background cell types spatially ─────────────────────────
     bg_cell_types = generate_celltypes(
         n_cells=len(bg_positions),
-        ct_def=ct_def,
+        ct_prop=ct_prop,
         positions=bg_positions,
         continuity=continuity,
         fuzziness=fuzziness,
@@ -330,6 +332,7 @@ def insert_prototypes(
         positions=bg_positions,
         cell_types=bg_cell_types,
         celltype_morphology=celltype_morphology,
+        default_morphology=default_morphology,
         seed=seed,
     )
     bg_ids = np.zeros(len(bg_positions), dtype=int)

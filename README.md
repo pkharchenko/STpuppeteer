@@ -145,7 +145,7 @@ sim.run_full_simulation()
 config = SimulationConfig(
     n_cells=200,
     n_celltype=3,
-    celltype_def=[0.5, 0.3, 0.2],  # Proportions
+    celltype_proportion=[0.5, 0.3, 0.2],  # Proportions
     n_genes=500,
     n_markers=[100, 80, 60],        # Per celltype
     leakage_by_celltype=[0.1, 0.15, 0.05],

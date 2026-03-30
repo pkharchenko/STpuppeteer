@@ -24,8 +24,7 @@ def main():
         # Cell/Tissue structure
         n_cells=200,
         n_celltype=3,
-        celltype_def=[0.5, 0.3, 0.2],  # Proportions
-        buffer_radius=15.0,             # µm
+        celltype_proportion=[0.5, 0.3, 0.2],  # Proportions
         d_cell=5.0,                     # µm
         
         # Gene expression

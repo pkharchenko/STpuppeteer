@@ -197,9 +197,10 @@ class SpotlessSimulator:
                 instances=prototype_instances,
                 n_background=self.cfg.n_cells,
                 canvas_size=self.cfg.canvas_size,
-                ct_def=self.cfg.celltype_def,
+                ct_prop=self.cfg.celltype_proportion,
                 max_area=max_area,
                 celltype_morphology=self.cfg.celltype_morphology,
+                default_morphology=self.cfg.default_morphology,
                 continuity=self.cfg.continuity,
                 fuzziness=self.cfg.fuzziness,
                 d_cell_buffer=np.sqrt(max_area/np.pi)*0.5,
@@ -228,7 +229,7 @@ class SpotlessSimulator:
                 # 2. Assign cell types spatially
                 celltypes = generate_celltypes(
                     n_cells=self.cfg.n_cells,
-                    ct_def=self.cfg.celltype_def,
+                    ct_prop=self.cfg.celltype_proportion,
                     positions=centroids,
                     continuity=self.cfg.continuity,
                     fuzziness=self.cfg.fuzziness,
@@ -239,6 +240,7 @@ class SpotlessSimulator:
                     positions=centroids,
                     cell_types=celltypes,
                     celltype_morphology=self.cfg.celltype_morphology,
+                    default_morphology=self.cfg.default_morphology,
                     seed=self.cfg.seed,
                 )
             else:
@@ -253,7 +255,7 @@ class SpotlessSimulator:
                 )
                 celltypes = generate_celltypes(
                     n_cells=len(nuc_polygons),
-                    ct_def=self.cfg.celltype_def,
+                    ct_prop=self.cfg.celltype_proportion,
                     positions=positions,
                     continuity=self.cfg.continuity,
                     fuzziness=self.cfg.fuzziness,
@@ -263,17 +265,15 @@ class SpotlessSimulator:
             prototype_ids = np.zeros(len(nuc_polygons), dtype=int)
 
         # ── Shared: Voronoi → cell polygons ───────────────────────────────
-        ct_exp_ratio = {
-            k: v.expansion_ratio if v.expansion_ratio is not None else self.cfg.expansion_ratio
-            for k, v in self.cfg.celltype_morphology.items()
-        }
         d_cells = get_expansion_radius(nuc_polygons=nuc_polygons, 
                                        celltype_labels=celltypes, 
-                                       celltype_ratios=ct_exp_ratio)
+                                       celltype_morphology=self.cfg.celltype_morphology, 
+                                       default_morphology=self.cfg.default_morphology)
 
         nuc_polygons, cell_polygons = nuclei_to_cells_voronoi(nuc_polygons, d_cells=d_cells)
         self.nuc_polygons = nuc_polygons
         nuc_gs = gpd.GeoSeries(nuc_polygons)
+        cell_gs = gpd.GeoSeries(cell_polygons)
 
         n_cells = len(nuc_polygons)
 
@@ -285,8 +285,8 @@ class SpotlessSimulator:
             "centroid_y":       nuc_gs.centroid.y,
             "nucleus_geometry": nuc_gs,
             "nucleus_area":     nuc_gs.area,
-            "cell_geometry":    cell_polygons,
-            "cell_area":        cell_polygons.area,
+            "cell_geometry":    cell_gs,
+            "cell_area":        cell_gs.area,
         }, geometry="nucleus_geometry")
 
         # scale factors within cell type
@@ -714,6 +714,81 @@ class SpotlessSimulator:
         return "\n".join(lines)
     
     def __repr__(self) -> str:
-        """Concise representation."""
-        status = "complete" if self.trs_df is not None else "incomplete"
-        return f"SpotlessSimulator(cells={self.cfg.n_cells}, genes={self.cfg.n_genes}, status={status})"
+        """Rich representation showing slot status, shapes, and key metadata."""
+        W = 62
+
+        def _cols(df, max_n=5):
+            cols = list(df.columns)
+            shown = ", ".join(cols[:max_n])
+            if len(cols) > max_n:
+                shown += f", … +{len(cols) - max_n} more"
+            return shown
+
+        def _tick(obj):
+            return "✓" if obj is not None else "✗"
+
+        lines = [
+            "SpotlessSimulator",
+            "═" * W,
+            # Config
+            f"  Config      seed={self.cfg.seed}  "
+            f"n_cells={self.cfg.n_cells}  "
+            f"n_celltype={self.cfg.n_celltype}  "
+            f"n_genes={self.cfg.n_genes}",
+            f"              continuity={self.cfg.continuity}  "
+            f"fuzziness={self.cfg.fuzziness}  "
+            f"canvas={self.cfg.canvas_size}",
+            "─" * W,
+        ]
+
+        # gpar_df
+        if self.gpar_df is not None:
+            r, c = self.gpar_df.shape
+            lines.append(f"  gpar_df      {_tick(self.gpar_df)}  "
+                         f"({r:,} × {c})  cols: {_cols(self.gpar_df)}")
+        else:
+            lines.append(f"  gpar_df      {_tick(self.gpar_df)}  not generated yet")
+
+        # cell_gdf
+        if self.cell_gdf is not None:
+            r, c = self.cell_gdf.shape
+            ct_counts = self.cell_gdf["celltype"].value_counts().sort_index()
+            ct_str = "  ".join(f"{k}={v}" for k, v in ct_counts.items())
+            lines.append(f"  cell_gdf     {_tick(self.cell_gdf)}  "
+                         f"({r:,} × {c})  cols: {_cols(self.cell_gdf)}")
+            lines.append(f"                   celltypes: {ct_str}")
+        else:
+            lines.append(f"  cell_gdf     {_tick(self.cell_gdf)}  not initialized yet")
+
+        # count_array
+        if self.count_array is not None:
+            r, c = self.count_array.shape
+            total = int(self.count_array.sum())
+            mean_per_cell = total / r if r > 0 else 0
+            sparsity = 100.0 * (self.count_array == 0).mean()
+            lines.append(f"  count_array  {_tick(self.count_array)}  "
+                         f"({r:,} × {c})  "
+                         f"total={total:,}  "
+                         f"mean/cell={mean_per_cell:.1f}  "
+                         f"zeros={sparsity:.1f}%")
+        else:
+            lines.append(f"  count_array  {_tick(self.count_array)}  not simulated yet")
+
+        # trs_df
+        if self.trs_df is not None:
+            r, c = self.trs_df.shape
+            n_leaked = int(self.trs_df["is_leaked"].sum())
+            pct_leaked = 100.0 * n_leaked / r if r > 0 else 0
+            n_nuclear = int(self.trs_df["overlaps_nucleus"].sum())
+            pct_nuclear = 100.0 * n_nuclear / r if r > 0 else 0
+            lines.append(f"  trs_df       {_tick(self.trs_df)}  "
+                         f"({r:,} × {c})  cols: {_cols(self.trs_df)}")
+            lines.append(f"                   leaked={n_leaked:,} ({pct_leaked:.1f}%)  "
+                         f"nuclear={n_nuclear:,} ({pct_nuclear:.1f}%)")
+        else:
+            lines.append(f"  trs_df       {_tick(self.trs_df)}  not simulated yet")
+
+        lines.append("═" * W)
+        return "\n".join(lines)
+
+    __str__ = __repr__
