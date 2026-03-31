@@ -6,7 +6,7 @@
 
 # --- Core numerical / scientific stack -----------------------
 numpy==1.26.4
-scipy>=1.9         # PoissonDisk requires >= 1.9
+scipy>=1.9
 pandas==2.2.2
 
 # --- Geometry (Shapely 2.x required) -------------------------

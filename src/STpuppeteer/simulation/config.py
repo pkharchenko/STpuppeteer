@@ -76,15 +76,15 @@ def _normalize_celltype_dict(
         )
 
 _MORPHOLOGY_HARDCODED_DEFAULTS: Dict[str, Any] = {
-    "mean_area": 50.0,
-    "cv_area": 0.3,
-    "elongation": 1.0,
+    "mean_area": 24.0,
+    "cv_area": 0.5,
+    "elongation": 1.2,
     "boundary_noise_apt": 0.1,
     "n_vertices": 12,
     "orientation_mode": "random",
     "orientation_noise": 0.1,
     "orientation_axis": None,   # None is a valid "no-axis" value for non-aligned modes
-    "expansion_ratio": 1.6,
+    "expansion_ratio": 1.8,
 }
 
 
@@ -260,8 +260,8 @@ class SimulationConfig:
     celltype_proportion: Union[Dict[str, float], List[float], float] = field(
         default_factory=lambda: [0.4, 0.3, 0.3]
     )
-    continuity: float = 0.05    # avg proportion of cells per territory seed; higher = larger spatial blobs
-    fuzziness: float = 0.01       # boundary blur between cell type regions; [0, 1)
+    continuity: float = 0.2    # avg proportion of cells per territory seed; higher = larger spatial blobs
+    fuzziness: float = 0.05       # boundary blur between cell type regions; [0, 1)
     celltype_morphology: Dict[str, MorphologySpec] = field(default_factory=dict)
     default_morphology: "MorphologySpec" = field(default_factory=MorphologySpec.default)
     
