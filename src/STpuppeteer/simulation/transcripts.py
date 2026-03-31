@@ -113,7 +113,7 @@ def sample_points_outside_polygon(
     n_points: int,
     rng: np.random.Generator,
     max_dist: float,
-    n_bins: int = 10,
+    n_bins: int = 20,
     coverage: float = 0.97,
 ) -> np.ndarray:
     """
