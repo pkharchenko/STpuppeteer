@@ -7,7 +7,7 @@ name = "STpuppeteer"
 version = "0.1.0"
 description = "Simulate realistic spatial transcriptomics data for benchmarking deconvolution, segmentation, and transcript-assignment methods."
 readme = "README.md"
-authors = [{ name = "YOUR_NAME", email = "YOUR_EMAIL" }]
+authors = [{ name = "Jieran Sun", email = "jiersun99@gmail.com" }]
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 classifiers = [
@@ -35,10 +35,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/YOUR_GITHUB_ORG/STPuppeteer"
-Documentation = "https://YOUR_GITHUB_ORG.github.io/STPuppeteer"
-Source = "https://github.com/YOUR_GITHUB_ORG/STPuppeteer"
-"Bug Tracker" = "https://github.com/YOUR_GITHUB_ORG/STPuppeteer/issues"
+Homepage = "https://github.com/bdsc-tds/STPuppeteer"
+Documentation = "https://bdsc-tds.github.io/STPuppeteer"
+Source = "https://github.com/bdsc-tds/STPuppeteer"
+"Bug Tracker" = "https://github.com/bdsc-tds/STPuppeteer/issues"
 
 [project.optional-dependencies]
 spatialdata = ["spatialdata"]

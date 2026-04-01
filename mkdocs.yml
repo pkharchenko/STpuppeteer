@@ -2,8 +2,8 @@ site_name: STPuppeteer
 site_description: >-
   Simulate realistic spatial transcriptomics data for benchmarking
   deconvolution, segmentation, and transcript-assignment methods.
-site_url: https://YOUR_GITHUB_ORG.github.io/STPuppeteer/
-repo_url: https://github.com/YOUR_GITHUB_ORG/STPuppeteer
+site_url: https://bdsc-tds.github.io/STPuppeteer/
+repo_url: https://github.com/bdsc-tds/STPuppeteer
 repo_name: STPuppeteer
 
 theme:
