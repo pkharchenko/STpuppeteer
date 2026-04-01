@@ -1,5 +1,5 @@
 """
-Configuration management for SpotlessTxSim simulations.
+Configuration management for STpuppeteer simulations.
 
 This module provides a clean, validated configuration system using dataclasses
 with sensible defaults and automatic validation.
@@ -177,7 +177,7 @@ class MorphologySpec:
 @dataclass
 class SimulationConfig:
     """
-    Configuration for SpotlessTxSim spatial transcriptomics simulation.
+    Configuration for STpuppeteer spatial transcriptomics simulation.
     
     This class provides a centralized, validated configuration system for all
     simulation parameters. Parameters are organized into logical groups:
@@ -388,7 +388,7 @@ class SimulationConfig:
         """Generate a human-readable summary of the configuration."""
         lines = [
             "=" * 60,
-            "SpotlessTxSim Simulation Configuration",
+            "STpuppeteer Simulation Configuration",
             "=" * 60,
             f"Random Seed: {self.seed}",
             "",

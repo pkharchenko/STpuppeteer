@@ -1,5 +1,5 @@
 """
-Main simulation orchestrator for SpotlessTxSim.
+Main simulation orchestrator for STpuppeteer.
 
 This module provides the high-level SpotlessSimulator class that coordinates
 all aspects of spatial transcriptomics simulation by delegating to specialized

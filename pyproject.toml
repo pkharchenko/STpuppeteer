@@ -5,31 +5,45 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "STpuppeteer"
 version = "0.1.0"
-description = "A package for simulation and visualization of spatial transcriptomics data."
+description = "Simulate realistic spatial transcriptomics data for benchmarking deconvolution, segmentation, and transcript-assignment methods."
 readme = "README.md"
-authors = [{ name = "User", email = "user@example.com" }]
+authors = [{ name = "YOUR_NAME", email = "YOUR_EMAIL" }]
 license = { file = "LICENSE" }
+requires-python = ">=3.10"
 classifiers = [
-    "Programming Language :: Python :: 3",
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "numpy",
-    "pandas",
-    "matplotlib",
-    "seaborn",
-    "scipy",
-    "geopandas",
-    "shapely", 
-    "scikit-learn", 
-    "pyarrow",
-    "fastparquet"
+    "numpy>=2.0",
+    "scipy>=1.10",
+    "pandas>=2.0",
+    "shapely>=2.0",
+    "geopandas>=1.0",
+    "matplotlib>=3.6",
+    "seaborn>=0.12",
+    "scikit-learn>=1.2",
+    "pyarrow>=12.0",
+    "fastparquet>=2024.0",
 ]
-requires-python = ">=3.8"
+
+[project.urls]
+Homepage = "https://github.com/YOUR_GITHUB_ORG/STPuppeteer"
+Documentation = "https://YOUR_GITHUB_ORG.github.io/STPuppeteer"
+Source = "https://github.com/YOUR_GITHUB_ORG/STPuppeteer"
+"Bug Tracker" = "https://github.com/YOUR_GITHUB_ORG/STPuppeteer/issues"
 
 [project.optional-dependencies]
-dev = ["pytest"]
+spatialdata = ["spatialdata"]
+dev = ["pytest", "build", "twine"]
+docs = ["mkdocs>=1.5", "mkdocs-material>=9.5", "mkdocs-jupyter>=0.24"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

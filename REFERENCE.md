@@ -1,4 +1,4 @@
-# SpotlessTxSim Reference
+# STPuppeteer Reference
 
 ## SimulationConfig parameters
 

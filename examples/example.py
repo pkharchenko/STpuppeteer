@@ -1,5 +1,5 @@
 """
-SpotlessTxSim — minimal end-to-end example
+STPuppeteer — minimal end-to-end example
 
 Run:
     python examples/example.py

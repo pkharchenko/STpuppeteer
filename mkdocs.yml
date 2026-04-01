@@ -1,0 +1,50 @@
+site_name: STPuppeteer
+site_description: >-
+  Simulate realistic spatial transcriptomics data for benchmarking
+  deconvolution, segmentation, and transcript-assignment methods.
+site_url: https://YOUR_GITHUB_ORG.github.io/STPuppeteer/
+repo_url: https://github.com/YOUR_GITHUB_ORG/STPuppeteer
+repo_name: STPuppeteer
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+
+plugins:
+  - search
+  - mkdocs-jupyter:
+      execute: false          # render pre-baked outputs; never re-runs simulation code
+      include_source: true
+      kernel_name: python3
+
+nav:
+  - Introduction: index.md
+  - Simulation Tutorial: notebooks/simulation_tutorial.ipynb
+  - Prototype Explorer: notebooks/prototype_explorer.ipynb
+  - Parameter Scan: notebooks/param_scan.ipynb
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - toc:
+      permalink: true

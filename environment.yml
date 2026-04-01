@@ -1,4 +1,4 @@
-name: SpotlessTxSim
+name: STPuppeteer
 channels:
   - conda-forge
 dependencies:

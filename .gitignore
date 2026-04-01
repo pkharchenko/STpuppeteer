@@ -6,6 +6,10 @@ __pycache__/
 # C extensions
 *.so
 
+# MkDocs build output and cache
+site/
+.cache/
+
 # Distribution / packaging
 .Python
 build/

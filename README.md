@@ -1,4 +1,4 @@
-# SpotlessTxSim
+# STPuppeteer
 
 A Python package for simulating realistic spatial transcriptomics data — useful for benchmarking deconvolution, segmentation, and transcript-assignment methods.
 
@@ -37,7 +37,7 @@ SimulationConfig
 ```bash
 # Recommended: create a dedicated conda environment
 conda env create -f environment.yml
-conda activate SpotlessTxSim
+conda activate STPuppeteer
 
 # Or install into an existing Python >=3.10 environment
 pip install -e .

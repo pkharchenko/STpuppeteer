@@ -1,5 +1,5 @@
 """
-Prototype generation and insertion for SpotlessTxSim.
+Prototype generation and insertion for STpuppeteer.
 
 This module handles:
 - Generating cell positions from PrototypeSpecInstances
