@@ -1,210 +1,89 @@
-# SpotlessTxSim 
+# SpotlessTxSim
 
-## Quick Start
+A Python package for simulating realistic spatial transcriptomics data — useful for benchmarking deconvolution, segmentation, and transcript-assignment methods.
 
-```python
-from STpuppeteer.simulation import SimulationConfig, SpotlessSimulator
+## How it works
 
-# Configure simulation
-config = SimulationConfig(
-    n_cells=100,
-    n_celltype=3,
-    n_genes=300,
-    seed=42
-)
+The simulator generates a synthetic tissue section in four stages:
 
-# Run simulation
-sim = SpotlessSimulator(config)
-sim.run_full_simulation()
-
-# Save results
-sim.save_simple("output/")
+```
+SimulationConfig
+      │
+      ▼
+1. Gene Parameters     — sample μ (expression level) and θ (overdispersion)
+                          per gene per cell type using Gamma priors
+      │
+      ▼
+2. Cell Geometry       — place nuclei via Poisson-disk sampling,
+                          grow log-normal polygons, tile boundaries with Voronoi
+      │
+      ▼
+3. Count Matrix        — draw transcript counts from NegBinom(μ·scale, θ)
+                          per cell per gene
+      │
+      ▼
+4. Transcript Locations — place each transcript inside its cell polygon;
+                           a configurable fraction leaks outside (leakage model)
 ```
 
-See [`example_usage.py`](examples/example_usage.py) for complete examples.
-
-
-## Documentation
-
-**Start here:**
-- **[QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md)** - API reference and usage guide
-- **[example_usage.py](examples/example_usage.py)** - Working code examples
-
-**For developers:**
-- **[ARCHITECTURE.txt](ARCHITECTURE.txt)** - Visual architecture diagram
-- **[CHECKLIST.md](CHECKLIST.md)** - Completion checklist
-
+**Key design choices:**
+- Cell-type-specific marker, housekeeping, and silent gene classes
+- Per-cell size scaling so larger cells receive more transcripts proportionally
+- Per-cell-type leakage probability for realistic cross-boundary contamination
+- Shapely 2.x geometry throughout; no rasterisation
 
 ## Installation
 
 ```bash
-cd /path/to/SpotlessTxSim
+# Recommended: create a dedicated conda environment
+conda env create -f environment.yml
+conda activate SpotlessTxSim
+
+# Or install into an existing Python >=3.10 environment
 pip install -e .
 ```
 
-Optional dependencies:
-```bash
-# For SpatialData export
-pip install spatialdata
+Requires Python ≥ 3.10 and Shapely ≥ 2.0.
 
-# For UMAP visualization
-pip install scanpy
-```
-
----
-
-## Features
-
-### Simulation Components
-
-1. **Cell Generation**
-   - Realistic nucleus polygons
-   - Voronoi cell boundaries
-   - Multiple cell types
-
-2. **Gene Expression**
-   - Negative binomial counts
-   - Cell-type-specific markers
-   - Housekeeping genes
-
-3. **Spatial Distribution**
-   - Transcript locations within cells
-   - Nuclear vs. cytoplasmic distribution
-   - Configurable leakage
-
-4. **Technical Effects**
-   - Size-dependent expression
-   - Transcript leakage
-   - Background noise
-
-### Output Formats
-
-- **SpatialData** - Modern spatial omics format
-- **Simple formats** - CSV, parquet, NPY
-- **10x compatible** - parquet with specified columns (see [10x_FORMAT.md](docs/10x_FORMAT.md))
-
----
-
-## Simulation Workflow
-
-SpotlessTxSim generates SRT data in four sequential stages:
-
-```
- CONFIG
-   │
-   ├──────────────────────────────────────┐
-   ▼                                      ▼
-STEP 1  Gene Parameters          STEP 2  Tissue Geometry
-  • Marker genes  → high μ          • Poisson-disk nucleus centroids
-  • Housekeeping  → mid  μ          • Log-normal nucleus polygons
-  • Silent genes  → low  μ          • Voronoi cell boundaries
-  • θ ~ Gamma prior (overdispersion) • Cell-type assignment + size factors
-   │                                      │
-   └──────────────────┬───────────────────┘
-                      ▼
-             STEP 3  Count Matrix  [C × G]
-               μ_ig = μ_{g,ct} × scale_i
-               λ_ig ~ Gamma(θ_g, μ_ig/θ_g)
-               count_ig ~ Poisson(λ_ig)          ← NB distribution
-                      │
-                      ▼
-             STEP 4  Spatial Placement
-               • Sample (x, y) inside cell polygon
-               • Leakage: Bernoulli → relocate outside cell
-               • Nuclear overlap check; z ~ Uniform[0,1]
-               • Output: transcript DataFrame with ground-truth labels
-                      │
-                      ▼
-             OUTPUT
-               SpatialData (Zarr) · CSV/Parquet/NPY · 10x Xenium format
-```
-
-**Key effects modelled:** cell morphology, cell-type-specific expression,
-negative-binomial noise, size-dependent counts, transcript leakage,
-sub-cellular (nuclear/cytoplasmic) localisation.
-
-See [ARCHITECTURE.txt](ARCHITECTURE.txt) for full code architecture.
-
----
-
-## Examples
-
-### Basic Simulation
+## Quickstart
 
 ```python
 from STpuppeteer.simulation import SimulationConfig, SpotlessSimulator
 
-config = SimulationConfig(n_cells=100, n_genes=300, seed=42)
-sim = SpotlessSimulator(config)
-sim.run_full_simulation()
-```
-
-### Custom Configuration
-
-```python
 config = SimulationConfig(
     n_cells=200,
     n_celltype=3,
-    celltype_proportion=[0.5, 0.3, 0.2],  # Proportions
+    celltype_proportion=[0.5, 0.3, 0.2],
     n_genes=500,
-    n_markers=[100, 80, 60],        # Per celltype
+    n_markers=[100, 80, 60],           # marker genes per cell type
     leakage_by_celltype=[0.1, 0.15, 0.05],
-    seed=42
+    seed=42,
 )
-```
 
-### Step-by-Step Control
-
-```python
 sim = SpotlessSimulator(config)
-sim.generate_gene_parameters()
-sim.initialize_cells()
-sim.simulate_counts()
-sim.simulate_transcript_locations()
+sim.run_full_simulation()
 
-# Access intermediate results
-print(sim.cell_gdf.head())
-print(sim.count_array.shape)
+# Access results
+sim.cell_gdf      # GeoDataFrame — cell polygons, cell type, size scaling
+sim.gpar_df       # DataFrame    — gene parameters (μ, θ, gene_type)
+sim.count_array   # ndarray      — (n_cells × n_genes) count matrix
+sim.trs_df        # DataFrame    — transcript coordinates + metadata
+
+# Save
+sim.save_simple("output/")           # CSV, Parquet, NPY
+sim.save_spatialdata("output.zarr")  # SpatialData/Zarr (requires spatialdata)
+sim.save_xenium("output_xenium/")    # 10x Xenium-compatible format
 ```
 
----
+See [`examples/example.py`](examples/example.py) for a runnable end-to-end script.
 
+## Output summary
 
-## Contributing
+| Attribute | Type | Description |
+|---|---|---|
+| `sim.cell_gdf` | GeoDataFrame | Cell polygons, cell type, nucleus area, scale factor |
+| `sim.gpar_df` | DataFrame | Per-gene μ, θ, gene type (marker / housekeeping / silent) |
+| `sim.count_array` | ndarray | Count matrix (cells × genes) |
+| `sim.trs_df` | DataFrame | Transcript x/y, cell/gene assignment, leakage flag |
 
-The modular architecture makes it easy to:
-- Add new cell types or distributions
-- Implement new prior specifications
-- Add visualization tools
-- Extend I/O formats
-
-Each module is independent and testable.
-
----
-
-## Citation
-
-If you use SpotlessTxSim in your research, please cite:
-
-```bibtex
-@software{spotlesstxsim2026,
-  title={SpotlessTxSim: Spatial Transcriptomics Simulation},
-  author={[Your Name]},
-  year={2026},
-  url={https://github.com/yourusername/SpotlessTxSim}
-}
-```
-
----
-
-## License
-
-See [LICENSE](LICENSE) file for details.
-
----
-
-## Support
-
-- 📖 Documentation: See markdown files in this directory
-- 🐛 Issues: [Create an issue](https://github.com/yourusername/SpotlessTxSim/issues)
-- 💬 Questions: See [QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) for common patterns
+For full parameter and API reference see [`REFERENCE.md`](REFERENCE.md).
