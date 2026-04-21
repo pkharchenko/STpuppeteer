@@ -305,6 +305,7 @@ def sample_outside(
         free = ~shapely.within(
             shapely.points(candidates[:, 0], candidates[:, 1]), union_exclusion
         )
+        # Make sure cells are not too close to each other
         candidates_filtered = _filter_sort_candidate_by_distance(existing_points=np.stack([pts, extra]), 
                                                         candidates=candidates[free], 
                                                         cutoff=0.5)

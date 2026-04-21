@@ -458,8 +458,8 @@ class PrototypeScene:
     specs: List[PrototypeSpec]
 
     # Sampling distributions for instantiation
-    scale_range: tuple = (0.8, 1.2)        # uniform scale factor range
-    orientation_range: tuple = (0, 2 * 3.14159)  # uniform orientation range
+    scale_range: tuple = (0.5, 1.5)        # uniform scale factor range
+    orientation_range: tuple = (0, 2 * np.pi)  # uniform orientation range
 
     def sample_instance(
         self,

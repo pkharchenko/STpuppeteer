@@ -133,7 +133,7 @@ def sample_points_outside_polygon(
     max_dist : float
         Maximum diffusion distance in canvas units (µm).
     n_bins : int, optional
-        Number of distance bins. Default 10.
+        Number of distance bins. Default 20.
     coverage : float, optional
         Fraction of exponential distribution mass within max_dist.
         E.g. 0.97 means 97% of points fall within max_dist. Default 0.97.

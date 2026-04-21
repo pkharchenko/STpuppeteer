@@ -67,7 +67,8 @@ from .geometry import (
 )
 from .gene_params import (
     generate_gene_parameters,
-    sample_nb_counts
+    sample_nb_counts,
+    fit_gene_parameters_from_counts,
 )
 from .transcripts import (
     counts_to_transcript_df,
@@ -112,6 +113,7 @@ __all__ = [
     # Gene parameters
     "generate_gene_parameters",
     "sample_nb_counts",
+    "fit_gene_parameters_from_counts",
     
     # Transcripts
     "counts_to_transcript_df",

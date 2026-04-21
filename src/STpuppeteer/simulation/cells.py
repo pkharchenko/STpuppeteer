@@ -129,6 +129,7 @@ def generate_celltypes(
         seed_caps = np.floor(expected).astype(int)
         remainder = n_cells - seed_caps.sum()
         frac_rank = np.argsort(-(expected - seed_caps))
+        # Assign the reminder to seed cases with the most discrepency
         seed_caps[frac_rank[:remainder]] += 1
         seed_caps[-1] += n_cells - seed_caps.sum()
 
@@ -189,7 +190,7 @@ def generate_celltypes(
                 cell_labels[swap_b] = temp
 
 
-        return cell_labels  # [ADDED] was missing return
+        return cell_labels
 
     # ── Path B: original random assignment (no positions) ─────────────────
     vec = np.repeat(keys, counts)

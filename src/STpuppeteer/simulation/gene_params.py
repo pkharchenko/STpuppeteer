@@ -18,6 +18,12 @@ from .priors import (
     get_theta_gamma_prior
 )
 
+__all__ = [
+    "generate_gene_parameters",
+    "sample_nb_counts",
+    "fit_gene_parameters_from_counts",
+]
+
 
 def generate_gene_parameters(
     n_genes: int,
@@ -299,8 +305,88 @@ def sample_nb_counts(
     lam = rng.gamma(shape=theta_cg, scale=mu_cg / theta_cg)
     counts = rng.poisson(lam).astype(dtype, copy=False)
 
-    if total_counts is not None: 
+    if total_counts is not None:
         scale_factor = total_counts / np.sum(counts)
         counts = np.round(scale_factor * counts).astype(dtype, copy=False)
-    
+
     return counts
+
+
+def fit_gene_parameters_from_counts(
+    count_matrix: np.ndarray,
+    cell_types: np.ndarray,
+    gene_names: Optional[List[str]] = None,
+    min_theta: float = 0.1,
+    max_theta: float = 1000.0,
+) -> pd.DataFrame:
+    """
+    Estimate NB gene parameters (mu, theta) from empirical count data.
+
+    Uses method-of-moments estimation per gene per celltype:
+    - mu  = mean expression across cells of that type
+    - theta = mu² / (var - mu) when overdispersed, else max_theta (Poisson limit)
+
+    Returns a DataFrame in the same format as ``generate_gene_parameters()``,
+    so it is a drop-in replacement for fitting from real scRNA-seq data.
+
+    Parameters
+    ----------
+    count_matrix : ndarray of shape (n_cells, n_genes)
+        Raw count matrix.
+    cell_types : array-like of shape (n_cells,)
+        Cell type label per cell.
+    gene_names : list of str, optional
+        Gene identifiers. If None, names are auto-generated as ``gene_0``,
+        ``gene_1``, ...
+    min_theta : float
+        Lower bound for theta (prevents numerical instability at near-Poisson
+        genes with very small variance). Default 0.1.
+    max_theta : float
+        Upper bound used when variance ≤ mean (Poisson or underdispersed
+        genes). Default 1000.0.
+
+    Returns
+    -------
+    pd.DataFrame
+        Gene parameter table with columns:
+        - ``feature_name``: gene identifier
+        - ``gene_type``: ``"external"`` for all genes
+        - ``{ct}_mu``, ``{ct}_theta``: parameters for each celltype
+
+    Examples
+    --------
+    >>> gpar = fit_gene_parameters_from_counts(counts, labels, gene_names=genes)
+    >>> sim.gpar_df = gpar          # or use sim.fit_gene_parameters_from_counts()
+    >>> sim.simulate_counts()
+    """
+    count_matrix = np.asarray(count_matrix, dtype=float)
+    n_genes = count_matrix.shape[1]
+    cell_types = np.asarray(cell_types)
+    unique_cts = sorted(set(cell_types))
+
+    if gene_names is None:
+        gene_names = [f"gene_{i}" for i in range(n_genes)]
+
+    gpar_df = pd.DataFrame({
+        "feature_name": gene_names,
+        "gene_type": ["external"] * n_genes,
+    })
+
+    for ct in unique_cts:
+        # Simple method of moments
+        ct_counts = count_matrix[cell_types == ct]
+        mu  = ct_counts.mean(axis=0)                       # (n_genes,)
+        var = ct_counts.var(axis=0)                        # (n_genes,)
+
+        # Clip the edge case for NB distribution
+        overdispersed = var > mu + 1e-8
+        theta = np.where(
+            overdispersed,
+            np.clip(mu ** 2 / np.maximum(var - mu, 1e-8), min_theta, max_theta),
+            max_theta,
+        )
+
+        gpar_df[f"{ct}_mu"]    = np.maximum(mu, 1e-6)
+        gpar_df[f"{ct}_theta"] = theta
+
+    return gpar_df

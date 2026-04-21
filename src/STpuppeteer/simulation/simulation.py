@@ -126,6 +126,8 @@ class SpotlessSimulator:
         self.gpar_df: Optional[pd.DataFrame] = None
         self.count_array: Optional[np.ndarray] = None
         self.trs_df: Optional[pd.DataFrame] = None
+        # Gene names when counts are supplied externally (without gpar_df)
+        self._gene_names: Optional[List[str]] = None
     
     def generate_gene_parameters(self, inplace: bool = True) -> Optional[pd.DataFrame]:
         """
@@ -160,23 +162,118 @@ class SpotlessSimulator:
             self.gpar_df = gpar_df
             return None
         return gpar_df
-    
+
+    def fit_gene_parameters_from_counts(
+        self,
+        count_matrix: np.ndarray,
+        cell_types: np.ndarray,
+        gene_names: Optional[List[str]] = None,
+        inplace: bool = True,
+    ) -> Optional[pd.DataFrame]:
+        """
+        Estimate NB gene parameters (mu, theta) from empirical count data.
+
+        Use this when you have real scRNA-seq counts and want the simulator
+        to model expression distributions from that data rather than from
+        synthetic priors.  The resulting ``gpar_df`` is compatible with
+        :meth:`simulate_counts`.
+
+        Parameters
+        ----------
+        count_matrix : ndarray of shape (n_cells, n_genes)
+            Raw count matrix.
+        cell_types : array-like of shape (n_cells,)
+            Cell type label per cell (must match the labels used elsewhere).
+        gene_names : list of str, optional
+            Gene identifiers.  Auto-generated if None.
+        inplace : bool
+            If True, store result in ``self.gpar_df`` and return None.
+
+        Returns
+        -------
+        pd.DataFrame or None
+        """
+        from .gene_params import fit_gene_parameters_from_counts as _fit
+        gpar_df = _fit(count_matrix, cell_types, gene_names)
+        if inplace:
+            self.gpar_df = gpar_df
+            return None
+        return gpar_df
+
+    def set_counts(
+        self,
+        count_array: np.ndarray,
+        gene_names: Optional[List[str]] = None,
+    ) -> None:
+        """
+        Set the count matrix directly, bypassing :meth:`simulate_counts`.
+
+        Use this when supplying pre-existing expression data (e.g., from
+        scRNA-seq).  ``gene_names`` must be supplied here **or** via
+        :meth:`generate_gene_parameters` / :meth:`fit_gene_parameters_from_counts`
+        before calling :meth:`simulate_transcript_locations`.
+
+        Parameters
+        ----------
+        count_array : ndarray of shape (n_cells, n_genes)
+            Pre-existing count matrix.
+        gene_names : list of str, optional
+            Gene identifiers corresponding to the columns of ``count_array``.
+
+        Raises
+        ------
+        ValueError
+            If ``count_array`` row count does not match an already-set
+            ``cell_gdf``.
+        """
+        count_array = np.asarray(count_array)
+        if self.cell_gdf is not None and count_array.shape[0] != len(self.cell_gdf):
+            raise ValueError(
+                f"count_array has {count_array.shape[0]} rows but "
+                f"cell_gdf has {len(self.cell_gdf)} rows."
+            )
+        self.count_array = count_array
+        if gene_names is not None:
+            self._gene_names = list(gene_names)
+
     def initialize_cells(
         self,
         prototype_instances: Optional[list] = None,
-        inplace: bool = True
+        input_cell_polygons: Optional[List[Polygon]] = None,
+        input_nucleus_polygons: Optional[List[Polygon]] = None,
+        input_cell_types: Optional[np.ndarray] = None,
+        inplace: bool = True,
     ) -> Optional[gpd.GeoDataFrame]:
         """
         Initialize cell geometries and metadata.
 
-        If prototype_instances are provided, prototype cells are inserted and
-        background cells are sampled around them (Path A). Otherwise, falls
-        back to fully-random generation (Path B).
+        Three generation paths are supported:
+
+        * **Path C** (new): pre-existing polygons — pass ``input_cell_polygons``
+          to skip all position/nucleus generation entirely.
+        * **Path A**: prototype-aware generation — pass ``prototype_instances``.
+        * **Path B**: fully-random generation (default).
+
+        ``input_cell_types`` can be used with Paths A and B to override the
+        spatial cell-type assignment step with externally provided labels
+        (e.g., from scRNA-seq).
 
         Parameters
         ----------
         prototype_instances : list of PrototypeSpecInstance or PrototypeSceneInstance, optional
-            Prototype instances to insert. If None, standard generation is used.
+            Prototype instances to insert (Path A). Mutually exclusive with
+            ``input_cell_polygons``.
+        input_cell_polygons : list of Polygon, optional
+            Pre-existing cell boundary polygons (Path C).  When provided,
+            position and nucleus generation are skipped entirely.
+        input_nucleus_polygons : list of Polygon, optional
+            Pre-existing nucleus polygons; only used with ``input_cell_polygons``.
+            If None, nuclei are estimated by scaling each cell polygon to 50 % of
+            its area (adjustable via :meth:`load_polygons`).
+        input_cell_types : array-like, optional
+            Cell type label per cell.  When provided, overrides the spatial
+            cell-type assignment step in Paths A and B (and is passed through
+            in Path C).
         inplace : bool
             If True, store result in self.cell_gdf and return None.
 
@@ -184,6 +281,19 @@ class SpotlessSimulator:
         -------
         gpd.GeoDataFrame or None
         """
+        # ── Path C: pre-existing polygons ─────────────────────────────────
+        if input_cell_polygons is not None or input_nucleus_polygons is not None:
+            if prototype_instances is not None:
+                raise ValueError(
+                    "Cannot combine prototype_instances with input_cell_polygons."
+                )
+            return self.load_polygons(
+                cell_polygons=input_cell_polygons,
+                cell_types=input_cell_types,
+                nucleus_polygons=input_nucleus_polygons,
+                inplace=inplace,
+            )
+
         # ── Path A: prototype-aware generation ────────────────────────────
         if prototype_instances is not None:
 
@@ -211,7 +321,10 @@ class SpotlessSimulator:
             )
 
             nuc_polygons = layout.nuc_polygons
-            celltypes = layout.cell_type
+            celltypes = (
+                np.asarray(input_cell_types) if input_cell_types is not None
+                else layout.cell_type
+            )
             prototype_ids = layout.prototype_id
 
         # ── Path B: standard generation ───────────────────────────────────
@@ -233,15 +346,18 @@ class SpotlessSimulator:
                     canvas_size=self.cfg.canvas_size,
                     seed=self.cfg.seed,
                 )
-                # 2. Assign cell types spatially
-                celltypes = generate_celltypes(
-                    n_cells=self.cfg.n_cells,
-                    ct_prop=self.cfg.celltype_proportion,
-                    positions=centroids,
-                    continuity=self.cfg.continuity,
-                    fuzziness=self.cfg.fuzziness,
-                    seed=self.cfg.seed,
-                )
+                # 2. Assign cell types spatially (or use provided labels)
+                if input_cell_types is not None:
+                    celltypes = np.asarray(input_cell_types)
+                else:
+                    celltypes = generate_celltypes(
+                        n_cells=self.cfg.n_cells,
+                        ct_prop=self.cfg.celltype_proportion,
+                        positions=centroids,
+                        continuity=self.cfg.continuity,
+                        fuzziness=self.cfg.fuzziness,
+                        seed=self.cfg.seed,
+                    )
                 # 3. Generate nuclei per cell type using MorphologySpec
                 nuc_polygons = generate_nuclei_by_celltype(
                     positions=centroids,
@@ -260,14 +376,17 @@ class SpotlessSimulator:
                 positions = np.array(
                     [[p.centroid.x, p.centroid.y] for p in nuc_polygons]
                 )
-                celltypes = generate_celltypes(
-                    n_cells=len(nuc_polygons),
-                    ct_prop=self.cfg.celltype_proportion,
-                    positions=positions,
-                    continuity=self.cfg.continuity,
-                    fuzziness=self.cfg.fuzziness,
-                    seed=self.cfg.seed,
-                )
+                if input_cell_types is not None:
+                    celltypes = np.asarray(input_cell_types)
+                else:
+                    celltypes = generate_celltypes(
+                        n_cells=len(nuc_polygons),
+                        ct_prop=self.cfg.celltype_proportion,
+                        positions=positions,
+                        continuity=self.cfg.continuity,
+                        fuzziness=self.cfg.fuzziness,
+                        seed=self.cfg.seed,
+                    )
 
             prototype_ids = np.zeros(len(nuc_polygons), dtype=int)
 
@@ -279,31 +398,13 @@ class SpotlessSimulator:
 
         nuc_polygons, cell_polygons = nuclei_to_cells_voronoi(nuc_polygons, d_cells=d_cells)
         self.nuc_polygons = nuc_polygons
-        nuc_gs = gpd.GeoSeries(nuc_polygons)
-        cell_gs = gpd.GeoSeries(cell_polygons)
-
         n_cells = len(nuc_polygons)
 
-        cell_gdf = gpd.GeoDataFrame({
-            "cell_id":          [f"cell_{i}" for i in range(1, n_cells + 1)],
-            "celltype":         celltypes[:n_cells],
-            "prototype_id":     prototype_ids[:n_cells],
-            "centroid_x":       nuc_gs.centroid.x,
-            "centroid_y":       nuc_gs.centroid.y,
-            "nucleus_geometry": nuc_gs,
-            "nucleus_area":     nuc_gs.area,
-            "cell_geometry":    cell_gs,
-            "cell_area":        cell_gs.area,
-        }, geometry="nucleus_geometry")
-
-        # scale factors within cell type
-        cell_gdf["scale"] = (
-            cell_gdf["cell_area"] /
-            cell_gdf.groupby("celltype")["cell_area"].transform("mean")
-        )
-        cell_gdf["nuc_scale"] = (
-            cell_gdf["nucleus_area"] /
-            cell_gdf.groupby("celltype")["nucleus_area"].transform("mean")
+        cell_gdf = self._build_cell_gdf(
+            cell_polygons=cell_polygons,
+            nucleus_polygons=nuc_polygons,
+            cell_types=celltypes[:n_cells],
+            prototype_ids=prototype_ids[:n_cells],
         )
 
         if inplace:
@@ -385,9 +486,12 @@ class SpotlessSimulator:
             If count_array or cell_gdf not initialized
         """
         if self.count_array is None:
-            raise RuntimeError("Must run simulate_counts() first")
+            raise RuntimeError(
+                "Count matrix not set. Run simulate_counts() or provide "
+                "pre-existing counts via set_counts()."
+            )
         if self.cell_gdf is None:
-            raise RuntimeError("Must run initialize_cells() first")
+            raise RuntimeError("Must run initialize_cells() or load_polygons() first.")
         
         if leak_dist_factor is None:
             leak_dist_factor = self.cfg.leak_dist_factor
@@ -398,7 +502,7 @@ class SpotlessSimulator:
         trs_df = counts_to_transcript_df(
             counts=self.count_array,
             cell_ids=self.cell_gdf["cell_id"],
-            gene_ids=self.gpar_df["feature_name"],
+            gene_ids=self._get_gene_names(),
             prefix="tr_"
         )
         
@@ -505,23 +609,184 @@ class SpotlessSimulator:
         prototype_instances : list of PrototypeSpecInstance or PrototypeSceneInstance, optional
             Prototype instances to insert. If None, standard random generation is used.
         """
-        print("Generating gene parameters...")
-        self.generate_gene_parameters()
-        
-        print("Initializing cells...")
-        self.initialize_cells(prototype_instances=prototype_instances)
-        
-        print("Simulating transcript counts...")
-        self.simulate_counts()
-        
+        if self.gpar_df is None and self.count_array is None:
+            print("Generating gene parameters...")
+            self.generate_gene_parameters()
+        elif self.gpar_df is not None:
+            print("Using provided gene parameters.")
+        # If only count_array is pre-set (no gpar_df), gene params are not needed.
+
+        if self.cell_gdf is None:
+            print("Initializing cells...")
+            self.initialize_cells(prototype_instances=prototype_instances)
+        else:
+            print("Using provided cell layout.")
+
+        if self.count_array is None:
+            print("Simulating transcript counts...")
+            self.simulate_counts()
+        else:
+            print("Using provided count matrix.")
+
         print("Simulating transcript locations...")
         self.simulate_transcript_locations()
-        
+
         print("Simulation complete!")
         print(f"  Cells: {len(self.cell_gdf)}")
-        print(f"  Genes: {len(self.gpar_df)}")
+        print(f"  Genes: {len(self._get_gene_names())}")
         print(f"  Transcripts: {len(self.trs_df)}")
-    
+
+    # ── Input-data helpers ─────────────────────────────────────────────────
+
+    def load_polygons(
+        self,
+        cell_polygons: Optional[List[Polygon]] = None,
+        cell_types: Optional[np.ndarray] = None,
+        nucleus_polygons: Optional[List[Polygon]] = None,
+        nucleus_scale: float = 0.5,
+        cell_ids: Optional[List[str]] = None,
+        inplace: bool = True,
+    ) -> Optional[gpd.GeoDataFrame]:
+        """
+        Set cell layout from pre-existing polygon boundaries.
+
+        Use this when spatial data (e.g., from segmentation or microscopy)
+        already exist and the goal is to simulate expression and transcript
+        locations on top of them.
+
+        Parameters
+        ----------
+        cell_polygons : list of Polygon
+            Cell boundary polygons.
+        cell_types : array-like, optional
+            Cell type label per cell.  If None, labels are assigned spatially
+            using the proportions and continuity settings in ``cfg``.
+        nucleus_polygons : list of Polygon, optional
+            Nucleus boundary polygons.  If None, each nucleus is estimated by
+            scaling the corresponding cell polygon so that its area equals
+            ``nucleus_scale`` × cell area (applied as a linear scale of
+            ``sqrt(nucleus_scale)`` on each axis).
+        nucleus_scale : float
+            Fraction of cell area used when estimating nucleus size.
+            Default 0.5 (nucleus ≈ 50 % of cell area).
+        cell_ids : list of str, optional
+            Cell identifiers.  Auto-generated (``"cell_1"``, …) if None.
+        inplace : bool
+            If True, store result in ``self.cell_gdf`` and return None.
+
+        Returns
+        -------
+        gpd.GeoDataFrame or None
+        """
+        from shapely import affinity
+
+        if nucleus_polygons is None and cell_polygons is None:
+            raise ValueError("`nucleus_polygons` or `cell_polygons` cannot both be None")
+
+        if nucleus_polygons is not None and cell_polygons is not None:
+            if len(nucleus_polygons) != len(cell_polygons):
+                raise ValueError(
+                    f"nucleus_polygons ({len(nucleus_polygons)}) and "
+                    f"cell_polygons ({len(cell_polygons)}) must have the same length."
+                )
+
+        if cell_types is None:
+            usable_polygon = nucleus_polygons if nucleus_polygons is not None else cell_polygons
+            positions = np.array([[p.centroid.x, p.centroid.y] for p in usable_polygon])
+            cell_types = generate_celltypes(
+                n_cells=len(usable_polygon),
+                ct_prop=self.cfg.celltype_proportion,
+                positions=positions,
+                continuity=self.cfg.continuity,
+                fuzziness=self.cfg.fuzziness,
+                seed=self.cfg.seed,
+            )
+
+        if nucleus_polygons is None and cell_polygons is not None:
+            linear_scale = np.sqrt(nucleus_scale)
+            nucleus_polygons = [
+                affinity.scale(p, xfact=linear_scale, yfact=linear_scale)
+                for p in cell_polygons
+            ]
+        elif nucleus_polygons is not None and cell_polygons is None:
+            d_cells = get_expansion_radius(nuc_polygons=nucleus_polygons,
+                                           celltype_labels=cell_types,
+                                           celltype_morphology=self.cfg.celltype_morphology,
+                                           default_morphology=self.cfg.default_morphology)
+            # nuclei_to_cells_voronoi also clips nuclei to their Voronoi regions;
+            # capture the updated nuclei so cell_gdf stays consistent.
+            nucleus_polygons, cell_polygons = nuclei_to_cells_voronoi(nucleus_polygons, d_cells=d_cells)
+
+        cell_gdf = self._build_cell_gdf(
+            cell_polygons=cell_polygons,
+            nucleus_polygons=nucleus_polygons,
+            cell_types=np.asarray(cell_types),
+            cell_ids=cell_ids,
+        )
+
+        if inplace:
+            self.cell_gdf = cell_gdf
+            self.nuc_polygons = list(nucleus_polygons)
+            return None
+        return cell_gdf
+
+    def _get_gene_names(self) -> List[str]:
+        """Return gene identifiers from whichever source is available."""
+        if self.gpar_df is not None:
+            return self.gpar_df["feature_name"].tolist()
+        if self._gene_names is not None:
+            return self._gene_names
+        raise RuntimeError(
+            "Gene names are unavailable. Run generate_gene_parameters(), "
+            "fit_gene_parameters_from_counts(), or supply gene_names to set_counts()."
+        )
+
+    def _build_cell_gdf(
+        self,
+        cell_polygons: List[Polygon],
+        nucleus_polygons: List[Polygon],
+        cell_types: np.ndarray,
+        cell_ids: Optional[List[str]] = None,
+        prototype_ids: Optional[np.ndarray] = None,
+    ) -> gpd.GeoDataFrame:
+        """
+        Construct a cell GeoDataFrame from polygon components.
+
+        Used by both :meth:`initialize_cells` (Paths A/B) and
+        :meth:`load_polygons` (Path C) to avoid duplicated logic.
+        """
+        n_cells = len(cell_polygons)
+        if cell_ids is None:
+            cell_ids = [f"cell_{i}" for i in range(1, n_cells + 1)]
+        if prototype_ids is None:
+            prototype_ids = np.zeros(n_cells, dtype=int)
+
+        nuc_gs  = gpd.GeoSeries(nucleus_polygons)
+        cell_gs = gpd.GeoSeries(cell_polygons)
+
+        cell_gdf = gpd.GeoDataFrame({
+            "cell_id":          cell_ids,
+            "celltype":         cell_types,
+            "prototype_id":     prototype_ids,
+            "centroid_x":       nuc_gs.centroid.x,
+            "centroid_y":       nuc_gs.centroid.y,
+            "nucleus_geometry": nuc_gs,
+            "nucleus_area":     nuc_gs.area,
+            "cell_geometry":    cell_gs,
+            "cell_area":        cell_gs.area,
+        }, geometry="nucleus_geometry")
+
+        cell_gdf["scale"] = (
+            cell_gdf["cell_area"] /
+            cell_gdf.groupby("celltype")["cell_area"].transform("mean")
+        )
+        cell_gdf["nuc_scale"] = (
+            cell_gdf["nucleus_area"] /
+            cell_gdf.groupby("celltype")["nucleus_area"].transform("mean")
+        )
+        cell_gdf["nuc_area_pct"] = cell_gdf["nucleus_area"] / cell_gdf["cell_area"]
+        return cell_gdf
+
     def save_spatialdata(
         self,
         out_path: str | Path,
