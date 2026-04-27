@@ -14,6 +14,7 @@ import pandas as pd
 import geopandas as gpd
 from pathlib import Path
 from shapely.geometry import Polygon
+import shapely
 
 from .config import SimulationConfig
 from .cells import (
@@ -42,7 +43,9 @@ from .transcripts import (
     counts_to_transcript_df,
     sample_points_in_polygon,
     sample_points_outside_polygon,
-    points_within_polygon
+    points_within_polygon,
+    batch_sample_in_polygons,
+    batch_sample_outside_polygons,
 )
 from .io import save_as_spatialdata, save_simulation_simple, load_simulation_simple
 from .formats import save_xenium_format
@@ -159,9 +162,56 @@ class SpotlessSimulator:
         )
         
         if inplace:
-            self.gpar_df = gpar_df
+            self.gpar_df = self._add_gene_leakage_column(gpar_df)
             return None
         return gpar_df
+
+    def _add_gene_leakage_column(self, gpar_df: pd.DataFrame) -> pd.DataFrame:
+        """Resolve cfg.leakage_by_gene into a gene_leakage column on gpar_df.
+
+        Structural validation (list length, value ranges, index bounds) is done
+        in SimulationConfig.__post_init__; only dict key-matching happens here.
+        """
+        import warnings
+        raw = self.cfg.leakage_by_gene
+        n = len(gpar_df)
+
+        if raw is None:
+            gpar_df = gpar_df.copy()
+            gpar_df["gene_leakage"] = 0.0
+            return gpar_df
+
+        if isinstance(raw, (int, float)):
+            gpar_df = gpar_df.copy()
+            gpar_df["gene_leakage"] = float(raw)
+            return gpar_df
+
+        if isinstance(raw, list):
+            gpar_df = gpar_df.copy()
+            gpar_df["gene_leakage"] = np.asarray(raw, dtype=float)
+            return gpar_df
+
+        if isinstance(raw, dict):
+            vals = np.zeros(n, dtype=float)
+            if raw:
+                first_key = next(iter(raw))
+                if isinstance(first_key, int):
+                    for idx, v in raw.items():
+                        vals[idx] = float(v)
+                else:
+                    name_to_pos = {nm: pos for pos, nm in enumerate(gpar_df["feature_name"])}
+                    for gene_name, v in raw.items():
+                        if gene_name not in name_to_pos:
+                            warnings.warn(
+                                f"leakage_by_gene: gene '{gene_name}' not found in gpar_df, skipping."
+                            )
+                            continue
+                        vals[name_to_pos[gene_name]] = float(v)
+            gpar_df = gpar_df.copy()
+            gpar_df["gene_leakage"] = vals
+            return gpar_df
+
+        raise TypeError("leakage_by_gene must be None, float, list, or dict")
 
     def fit_gene_parameters_from_counts(
         self,
@@ -195,6 +245,7 @@ class SpotlessSimulator:
         """
         from .gene_params import fit_gene_parameters_from_counts as _fit
         gpar_df = _fit(count_matrix, cell_types, gene_names)
+        gpar_df = self._add_gene_leakage_column(gpar_df)
         if inplace:
             self.gpar_df = gpar_df
             return None
@@ -457,6 +508,7 @@ class SpotlessSimulator:
     def simulate_transcript_locations(
         self,
         leak_dist_factor: Optional[float] = None,
+        n_bins: Optional[int] = 10,
         inplace: bool = True
     ) -> Optional[pd.DataFrame]:
         """
@@ -520,70 +572,94 @@ class SpotlessSimulator:
                 return None
             return trs_df
         
-        # Lookup table for geometries
+        from shapely.strtree import STRtree
+
+        # Lookup table for geometries + per-cell leakage
         lut = self.cell_gdf.set_index("cell_id")[
-            ["cell_geometry", "nucleus_geometry", "celltype"]
+            ["cell_geometry", "nucleus_geometry", "celltype", "leakage_percentage"]
         ]
-        
+
         n_tr = len(trs_df)
-        x = np.empty(n_tr, float)
-        y = np.empty(n_tr, float)
         z = rng.uniform(0, 1, size=n_tr)
-        overlaps_nuc = np.empty(n_tr, bool)
-        is_leaked = np.zeros(n_tr, dtype=bool)
-        
-        # Process each cell's transcripts
-        for cell_id, idx in trs_df.groupby("cell_id", sort=False).indices.items():
-            row = lut.loc[cell_id]
-            cell_poly = row["cell_geometry"]
-            nuc_poly = row["nucleus_geometry"]
-            celltype = row["celltype"]
-            
-            # Get leakage probability
-            p_leak = float(self.cfg.leakage_by_celltype.get(celltype, 0.0))
-            p_leak = np.clip(p_leak, 0.0, 1.0)
-            
-            n_pts = len(idx)
-            
-            # Sample inside cell
-            xs, ys = sample_points_in_polygon(cell_poly, n_pts, rng)
-            in_nuc = points_within_polygon(xs, ys, nuc_poly)
-            
-            # Handle leakage
-            if p_leak > 0:
-                leak_mask = rng.random(n_pts) < p_leak
-                n_leak = int(leak_mask.sum())
-                
-                if n_leak > 0:
-                    # Compute max leakage distance
-                    cell_area = float(cell_poly.area)
-                    r_eff = np.sqrt(cell_area / np.pi)
-                    max_dist = leak_dist_factor * r_eff
-                    
-                    # Sample outside cell
-                    xs_out, ys_out = sample_points_outside_polygon(
-                        poly=cell_poly,
-                        n_points=n_leak,
-                        rng=rng,
-                        max_dist=max_dist
-                    )
-                    
-                    xs[leak_mask] = xs_out
-                    ys[leak_mask] = ys_out
-                    in_nuc[leak_mask] = False
-                    
-                    is_leaked[idx] = leak_mask
-            
-            x[idx] = xs
-            y[idx] = ys
-            overlaps_nuc[idx] = in_nuc
-        
-        # Assign coordinates
+
+        # ── Phase 1: vectorised leak assignment ────────────────────────────
+        # Per-gene leakage from gpar_df["gene_leakage"]
+        if self.gpar_df is not None and "gene_leakage" in self.gpar_df.columns:
+            gene_leak_series = self.gpar_df.set_index("feature_name")["gene_leakage"]
+            p_gene_arr = trs_df["feature_name"].map(gene_leak_series).fillna(0.0).values.astype(float)
+        else:
+            p_gene_arr = np.zeros(n_tr, dtype=float)
+
+        # Per-transcript celltype leakage from cell_gdf["leakage_percentage"]
+        p_ct_arr = trs_df["cell_id"].map(lut["leakage_percentage"]).fillna(0.0).values.astype(float)
+
+        # Union rule: p_eff = 1 - (1-p_ct)(1-p_gene)
+        p_eff_arr = 1.0 - (1.0 - p_ct_arr) * (1.0 - p_gene_arr)
+
+        # Bernoulli draw for ALL transcripts at once
+        is_leaked_all = rng.random(n_tr) < p_eff_arr
+
+        # ── Phase 2: per-cell counts + geometry lists ──────────────────────
+        group_indices = trs_df.groupby("cell_id", sort=False).indices
+        cells_ordered = list(group_indices.keys())
+
+        n_inside_per_cell  = np.array([int((~is_leaked_all[group_indices[c]]).sum()) for c in cells_ordered])
+        n_outside_per_cell = np.array([int( is_leaked_all[group_indices[c]].sum())  for c in cells_ordered])
+
+        cell_polys = [lut.loc[c, "cell_geometry"]    for c in cells_ordered]
+        nuc_polys  = [lut.loc[c, "nucleus_geometry"] for c in cells_ordered]
+        cell_areas = np.array([p.area for p in cell_polys])
+        r_effs     = np.sqrt(cell_areas / np.pi)
+        max_dists  = leak_dist_factor * r_effs
+
+        # ── Phase 3: batch spatial sampling ───────────────────────────────
+        xs_in,  ys_in  = batch_sample_in_polygons(cell_polys, n_inside_per_cell, rng, n_bins=n_bins)
+        xs_out, ys_out = batch_sample_outside_polygons(cell_polys, n_outside_per_cell, max_dists, rng, n_bins = n_bins)
+
+        # Nucleus overlap for inside-bound transcripts (vectorised STRtree)
+        nuc_tree = STRtree(nuc_polys)
+        if len(xs_in) > 0:
+            in_pts = shapely.points(xs_in, ys_in)
+            nuc_poly_idx, pt_nuc_idx = nuc_tree.query(in_pts, predicate="within")
+            overlaps_in = np.zeros(len(xs_in), dtype=bool)
+            overlaps_in[pt_nuc_idx] = True
+        else:
+            overlaps_in = np.empty(0, dtype=bool)
+
+        # ── Phase 4: lightweight assembly (no geometry) ────────────────────
+        x            = np.empty(n_tr, float)
+        y            = np.empty(n_tr, float)
+        overlaps_nuc = np.zeros(n_tr,  dtype=bool)
+        is_leaked_out = is_leaked_all.copy()
+
+        in_offsets  = np.concatenate([[0], np.cumsum(n_inside_per_cell)])
+        out_offsets = np.concatenate([[0], np.cumsum(n_outside_per_cell)])
+
+        for ci, cell_id in enumerate(cells_ordered):
+            idx          = group_indices[cell_id]
+            inside_mask  = ~is_leaked_all[idx]
+            outside_mask =  is_leaked_all[idx]
+            n_in  = n_inside_per_cell[ci]
+            n_out = n_outside_per_cell[ci]
+
+            if n_in > 0:
+                sl = slice(in_offsets[ci], in_offsets[ci] + n_in)
+                x[idx[inside_mask]]  = xs_in[sl]
+                y[idx[inside_mask]]  = ys_in[sl]
+                overlaps_nuc[idx[inside_mask]] = overlaps_in[sl]
+
+            if n_out > 0:
+                sl = slice(out_offsets[ci], out_offsets[ci] + n_out)
+                x[idx[outside_mask]] = xs_out[sl]
+                y[idx[outside_mask]] = ys_out[sl]
+                # overlaps_nuc remains False for leaked transcripts
+
+        # ── Assign to DataFrame ────────────────────────────────────────────
         trs_df["x_location"] = x
         trs_df["y_location"] = y
         trs_df["z_location"] = z
         trs_df["overlaps_nucleus"] = overlaps_nuc.astype(np.int8)
-        trs_df["is_leaked"] = is_leaked.astype(np.int8)
+        trs_df["is_leaked"] = is_leaked_out.astype(np.int8)
         
         # Add celltype annotation
         trs_df = trs_df.merge(
@@ -785,6 +861,13 @@ class SpotlessSimulator:
             cell_gdf.groupby("celltype")["nucleus_area"].transform("mean")
         )
         cell_gdf["nuc_area_pct"] = cell_gdf["nucleus_area"] / cell_gdf["cell_area"]
+        leak_lut: Dict[str, float] = dict(self.cfg.leakage_by_celltype)  # always dict after __post_init__
+        cell_gdf["leakage_percentage"] = (
+            pd.Series(cell_types, dtype=str)
+            .map(leak_lut)
+            .fillna(0.0)
+            .values
+        )
         return cell_gdf
 
     def save_spatialdata(

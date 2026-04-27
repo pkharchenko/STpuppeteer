@@ -279,6 +279,7 @@ class SimulationConfig:
     
     # ========== Transcript Behavior ==========
     leakage_by_celltype: Union[Dict[str, float], List[float], float] = 0.1
+    leakage_by_gene: Optional[Union[Dict[str, float], List[float], float]] = None
     leak_dist_factor: float = 1.0
     total_counts: Optional[int] = None
     
@@ -343,7 +344,37 @@ class SimulationConfig:
                 f"Only {n_housekeeping} housekeeping genes will be simulated. "
                 f"Consider increasing n_genes or decreasing n_markers."
             )
-    
+
+        raw = self.leakage_by_gene
+        if raw is not None:
+            if isinstance(raw, (int, float)):
+                _validate_probability(float(raw), "leakage_by_gene")
+            elif isinstance(raw, list):
+                if len(raw) != self.n_genes:
+                    raise ValueError(
+                        f"leakage_by_gene list length ({len(raw)}) != n_genes ({self.n_genes})"
+                    )
+                for i, v in enumerate(raw):
+                    _validate_probability(float(v), f"leakage_by_gene[{i}]")
+            elif isinstance(raw, dict):
+                if not raw:
+                    pass  # empty dict is fine
+                else:
+                    first_key = next(iter(raw))
+                    if isinstance(first_key, int):
+                        for idx, v in raw.items():
+                            if idx < 0 or idx >= self.n_genes:
+                                raise ValueError(
+                                    f"leakage_by_gene index {idx} out of range [0, {self.n_genes})"
+                                )
+                            _validate_probability(float(v), f"leakage_by_gene[{idx}]")
+                    else:
+                        for k, v in raw.items():
+                            _validate_probability(float(v), f"leakage_by_gene[{k!r}]")
+            else:
+                raise TypeError("leakage_by_gene must be None, float, list, or dict")
+
+
     def validate_celltype_proportion(self) -> None:
         """
         Validate and normalize celltype_proportion to ensure it's consistent with n_cells.
