@@ -25,6 +25,7 @@ from .spatial_patterns import (
 )
 from .morphology import generate_nuc_polygons, generate_nuclei_by_celltype
 from .cells import generate_celltypes
+from .utils import _scaled_n_cells
 
 
 # ─────────────────────────────────────────────────────────────
@@ -82,6 +83,7 @@ def generate_spec_points(
     """
     spec = instance.spec
     scaled_params = _scale_pattern_params(spec.pattern_params, instance.scale)
+    n_cells = _scaled_n_cells(spec.n_cells, instance.scale, spec.pattern)
 
     # Combine pattern orientation with instance offset
     base_orientation = scaled_params.pop("orientation", 0.0)
@@ -90,7 +92,7 @@ def generate_spec_points(
     if spec.pattern == "cluster":
         points = place_cluster(
             center=instance.center,
-            n_points=spec.n_cells,
+            n_points=n_cells,
             orientation=orientation,
             seed=instance.seed,
             **scaled_params,
@@ -98,7 +100,7 @@ def generate_spec_points(
     elif spec.pattern == "ring":
         points = place_ring(
             center=instance.center,
-            n_points=spec.n_cells,
+            n_points=n_cells,
             orientation=orientation,
             seed=instance.seed,
             **scaled_params,
@@ -106,7 +108,7 @@ def generate_spec_points(
     elif spec.pattern == "chain":
         points = place_chain(
             center=instance.center,
-            n_points=spec.n_cells,
+            n_points=n_cells,
             orientation=orientation,
             seed=instance.seed,
             **scaled_params,
@@ -290,11 +292,14 @@ def insert_prototypes(
     all_proto_nuclei = []
 
     for inst in spec_instances:
-        inst_seed = None if inst.seed is None else inst.seed
+        if inst.seed is None:
+            inst.seed = seed
+        if inst.spec.cell_type_composition is None:
+            inst.spec.cell_type_composition = ct_prop
 
         positions = generate_spec_points(inst)
-        cell_types = generate_spec_cell_types(inst, len(positions), seed=inst_seed)
-        nuclei = generate_spec_nuclei(inst, positions, seed=inst_seed)
+        cell_types = generate_spec_cell_types(inst, len(positions), seed=inst.seed)
+        nuclei = generate_spec_nuclei(inst, positions, seed=inst.seed)
 
         all_proto_positions.append(positions)
         all_proto_cell_types.append(cell_types)

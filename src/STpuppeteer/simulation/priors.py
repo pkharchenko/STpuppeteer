@@ -11,7 +11,7 @@ This module defines gamma priors for:
 from __future__ import annotations
 from scipy.stats import gamma
 
-
+#TODO: Those priors can be combined to just one function. Why keeping them separated?
 def get_marker_gamma_prior(mu: float = 0.75, cv: float = 0.6) -> gamma:
     """
     Get gamma prior for marker gene expression.

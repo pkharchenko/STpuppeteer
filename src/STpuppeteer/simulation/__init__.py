@@ -79,7 +79,8 @@ from .transcripts import (
 from .priors import (
     get_marker_gamma_prior,
     get_silence_gamma_prior,
-    get_theta_gamma_prior
+    get_theta_gamma_prior,
+    get_hk_gamma_prior
 )
 from .io import (
     save_as_spatialdata,
@@ -93,6 +94,7 @@ from .formats import (
     XENIUM_TRANSCRIPTS_COLUMNS,
     XENIUM_CELLS_COLUMNS,
 )
+from .utils import count_prototype_cells
 
 __all__ = [
     # Main classes
@@ -125,6 +127,7 @@ __all__ = [
     "get_marker_gamma_prior",
     "get_silence_gamma_prior",
     "get_theta_gamma_prior",
+    "get_hk_gamma_prior",
     
     # I/O
     "save_as_spatialdata",
@@ -135,5 +138,6 @@ __all__ = [
     "convert_to_xenium_cells",
     "XENIUM_TRANSCRIPTS_COLUMNS",
     "XENIUM_CELLS_COLUMNS",
+    "count_prototype_cells",
 ]
 

@@ -462,18 +462,19 @@ class PrototypeSpec:
     No position — that is assigned at instantiation time.
     """
     pattern: str                            # "cluster", "ring", "chain"
-    pattern_params: Dict[str, Any]          # pattern-specific params e.g. radius, inner_radius
-    cell_type_composition: Dict[str, float] # e.g. {"tumor": 0.7, "Tcell": 0.3}
+    pattern_params: Dict[str, Any] = field(default_factory=dict)         # pattern-specific params e.g. radius, inner_radius
+    cell_type_composition: Optional[Dict[str, float]] = None # e.g. {"tumor": 0.7, "Tcell": 0.3}
     morphology: MorphologySpec = field(default_factory=MorphologySpec.default)
     n_cells: int = 30                       # cells to place for this spec
     spatial_bias: Optional[Dict[str, Dict]] = None  # e.g. {"tumor": {"offset": (-0.5, 0)}}
 
     def __post_init__(self):
-        total = sum(self.cell_type_composition.values())
-        if abs(total - 1.0) > 1e-6:
-            raise ValueError(
-                f"cell_type_composition must sum to 1.0, got {total}"
-            )
+        if self.cell_type_composition:
+            total = sum(self.cell_type_composition.values())
+            if abs(total - 1.0) > 1e-6:
+                raise ValueError(
+                    f"cell_type_composition must sum to 1.0, got {total}"
+                )
         valid_patterns = {"cluster", "ring", "chain"}
         if self.pattern not in valid_patterns:
             raise ValueError(f"pattern must be one of {valid_patterns}")

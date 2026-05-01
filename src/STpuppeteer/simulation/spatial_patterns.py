@@ -19,8 +19,8 @@ from typing import Optional
 
 def place_cluster(
     center: np.array, 
-    radius: float, 
     n_points: int,
+    radius: float = 20.0, 
     density_profile = "Gaussian",
     elongation = 1,
     orientation = 0,
@@ -60,9 +60,9 @@ def place_cluster(
 
 def place_ring(
     center: np.array,
-    inner_radius: float, 
-    outer_radius: float,
     n_points: int,
+    inner_radius: float = 10.0, 
+    outer_radius: float = 20.0,
     orientation: float = 0,
     elongation: float = 1,
     seed: int = 42
@@ -87,9 +87,9 @@ def place_ring(
 
 def place_chain(
     center: np.ndarray,
-    width: float,
-    length: float,
     n_points: int,
+    width: float = 5.0,
+    length: float = 10.0,
     orientation: float = 0,
     width_distribution: str = "uniform",  # "uniform" or "gaussian"
     seed: int = 42,

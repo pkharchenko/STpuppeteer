@@ -38,6 +38,7 @@ from .prototypes import (
     insert_prototypes,
     CellLayout
 )
+from .utils import count_prototype_cells, validate_polygon_list
 from .gene_params import generate_gene_parameters, sample_nb_counts
 from .transcripts import (
     counts_to_transcript_df,
@@ -356,10 +357,22 @@ class SpotlessSimulator:
                 )
             else:
                 max_area = self.cfg.default_morphology.resolve().mean_area
+            
+            n_proto_cells = count_prototype_cells(prototype_instances)
+            if n_proto_cells > self.cfg.n_cells:
+                import warnings
+                warnings.warn(
+                    f"Prototype instances account for {n_proto_cells} cells, which "
+                    f"exceeds cfg.n_cells={self.cfg.n_cells}. No background cells "
+                    f"will be generated. Consider increasing cfg.n_cells.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+            n_bg = max(0, self.cfg.n_cells - n_proto_cells)
 
             layout = insert_prototypes(
                 instances=prototype_instances,
-                n_background=self.cfg.n_cells,
+                n_background=n_bg,
                 canvas_size=self.cfg.canvas_size,
                 ct_prop=self.cfg.celltype_proportion,
                 max_area=max_area,
@@ -418,7 +431,7 @@ class SpotlessSimulator:
                     seed=self.cfg.seed,
                 )
             else:
-                if not self._validate_polygon_list(self.nuc_polygons):
+                if not validate_polygon_list(self.nuc_polygons):
                     raise ValueError(
                         "nuc_polygons must be a list of shapely Polygon objects"
                     )
@@ -613,7 +626,7 @@ class SpotlessSimulator:
         max_dists  = leak_dist_factor * r_effs
 
         # ── Phase 3: batch spatial sampling ───────────────────────────────
-        xs_in,  ys_in  = batch_sample_in_polygons(cell_polys, n_inside_per_cell, rng, n_bins=n_bins)
+        xs_in,  ys_in  = batch_sample_in_polygons(cell_polys, n_inside_per_cell, rng)
         xs_out, ys_out = batch_sample_outside_polygons(cell_polys, n_outside_per_cell, max_dists, rng, n_bins = n_bins)
 
         # Nucleus overlap for inside-bound transcripts (vectorised STRtree)
@@ -1018,15 +1031,6 @@ class SpotlessSimulator:
             Loaded data: cell_gdf, trs_df, gpar_df, count_array
         """
         return load_simulation_simple(in_dir, prefix)
-    
-    @staticmethod
-    def _validate_polygon_list(obj) -> bool:
-        """Check if object is a list of Polygon instances."""
-        return (
-            isinstance(obj, list)
-            and len(obj) > 0
-            and all(isinstance(g, Polygon) for g in obj)
-        )
     
     def summary(self) -> str:
         """
