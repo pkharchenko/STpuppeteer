@@ -87,6 +87,16 @@ sim.save_xenium("output_xenium/")    # 10x Xenium-compatible format
 
 | Tutorial | Description |
 |---|---|
-| [Simulation Tutorial](notebooks/simulation_tutorial.ipynb) | Step-by-step walkthrough of the full pipeline — from configuration to spatial transcript placement, with figures at each stage |
-| [Prototype Explorer](notebooks/prototype_explorer.ipynb) | Visual parameter scans for spatial patterns (cluster, ring, chain) and nucleus morphology |
-| [Parameter Scan](notebooks/param_scan.ipynb) | How key parameters affect tissue composition, cell-type mixing, leakage, and marker gene discriminability |
+| [Quick Start](notebooks/00_quickstart.ipynb) | Run a complete simulation in under a minute; covers all four pipeline steps and built-in data-input options |
+| [Step 1 — Gene Expression Parameters](notebooks/01_gene_expression_parameters.ipynb) | Gamma priors for μ and θ, gene classes (marker / housekeeping / silence), and parameter effects |
+| [Step 2 — Cell Generation](notebooks/02_cell_generation.ipynb) | Background positions, cell-type assignment, nucleus polygons, Voronoi expansion, and prototype insertion |
+| [Step 3 — Simulate Counts](notebooks/03_simulate_counts.ipynb) | Negative-Binomial count model, count matrix overview, and effect of key parameters |
+| [Step 4 — Simulate Transcripts](notebooks/04_simulate_transcripts.ipynb) | Spatial transcript placement, leakage model, and parameter scan |
+| [Configuration](notebooks/05_configuration.ipynb) | Building configs from minimal to complex multi-prototype tissue architectures |
+
+### Deep Dives
+
+| Notebook | Description |
+|---|---|
+| [Cell Parameters & Morphology](notebooks/02s_cell_parameter_deep_dive.ipynb) | Exhaustive parameter scans for spatial patterns (cluster, ring, chain), nucleus morphology, continuity, and fuzziness |
+| [Prototype Patterns](notebooks/02p_prototype_deep_dive.ipynb) | Full prototype reference: `PrototypeSpec`, `PrototypeScene`, multi-prototype layouts, and generation paths |

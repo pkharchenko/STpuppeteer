@@ -2,8 +2,8 @@ site_name: STPuppeteer
 site_description: >-
   Simulate realistic spatial transcriptomics data for benchmarking
   deconvolution, segmentation, and transcript-assignment methods.
-site_url: https://bdsc-tds.github.io/STPuppeteer/
-repo_url: https://github.com/bdsc-tds/STPuppeteer
+site_url: https://jieran-s.github.io/STPuppeteer/
+repo_url: https://github.com/Jieran-S/STpuppeteer
 repo_name: STPuppeteer
 
 theme:
@@ -36,9 +36,16 @@ plugins:
 
 nav:
   - Introduction: index.md
-  - Simulation Tutorial: notebooks/simulation_tutorial.ipynb
-  - Prototype Explorer: notebooks/prototype_explorer.ipynb
-  - Parameter Scan: notebooks/param_scan.ipynb
+  - Tutorials:
+    - Quick Start: notebooks/00_quickstart.ipynb
+    - "Step 1: Gene Expression Parameters": notebooks/01_gene_expression_parameters.ipynb
+    - "Step 2: Cell Generation": notebooks/02_cell_generation.ipynb
+    - "Step 3: Simulate Counts": notebooks/03_simulate_counts.ipynb
+    - "Step 4: Simulate Transcripts": notebooks/04_simulate_transcripts.ipynb
+    - Configuration: notebooks/05_configuration.ipynb
+  - Deep Dives:
+    - Cell Parameters & Morphology: notebooks/02s_cell_parameter_deep_dive.ipynb
+    - Prototype Patterns: notebooks/02p_prototype_deep_dive.ipynb
 
 markdown_extensions:
   - admonition
