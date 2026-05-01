@@ -1,0 +1,5 @@
+# Documentation build dependencies for Read the Docs and local mkdocs builds.
+# Keep in sync with [project.optional-dependencies.docs] in pyproject.toml.
+mkdocs>=1.5
+mkdocs-material>=9.5
+mkdocs-jupyter>=0.24

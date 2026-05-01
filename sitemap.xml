@@ -1,39 +1,39 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/</loc>
+         <loc>https://jieran-s.github.io/STPuppeteer/</loc>
          <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/00_quickstart/</loc>
+         <loc>https://jieran-s.github.io/STPuppeteer/notebooks/00_quickstart/</loc>
          <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/01_gene_expression_parameters/</loc>
+         <loc>https://jieran-s.github.io/STPuppeteer/notebooks/01_gene_expression_parameters/</loc>
          <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/02_cell_generation/</loc>
+         <loc>https://jieran-s.github.io/STPuppeteer/notebooks/02_cell_generation/</loc>
          <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/02p_prototype_deep_dive/</loc>
+         <loc>https://jieran-s.github.io/STPuppeteer/notebooks/02p_prototype_deep_dive/</loc>
          <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/02s_cell_parameter_deep_dive/</loc>
+         <loc>https://jieran-s.github.io/STPuppeteer/notebooks/02s_cell_parameter_deep_dive/</loc>
          <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/03_simulate_counts/</loc>
+         <loc>https://jieran-s.github.io/STPuppeteer/notebooks/03_simulate_counts/</loc>
          <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/04_simulate_transcripts/</loc>
+         <loc>https://jieran-s.github.io/STPuppeteer/notebooks/04_simulate_transcripts/</loc>
          <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/05_configuration/</loc>
+         <loc>https://jieran-s.github.io/STPuppeteer/notebooks/05_configuration/</loc>
          <lastmod>2026-05-01</lastmod>
     </url>
 </urlset>
