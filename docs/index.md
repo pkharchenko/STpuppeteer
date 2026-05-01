@@ -1,6 +1,6 @@
 # STPuppeteer
 
-**STPuppeteer** generates synthetic spatial transcriptomics datasets with ground-truth cell annotations, transcript locations, and expression profiles — designed for benchmarking deconvolution, cell segmentation, and transcript-to-cell assignment methods.
+**STPuppeteer** generates synthetic spatial transcriptomics datasets with ground-truth cell annotations, transcript locations, and expression profiles. Let spatial transcriptomics data be the puppets that you can design, update and play around. Given the complexity and noisy nature of real spatial transcriptomics data, STPuppeteer opts for a clean, flexible and interpretable design to generate synthetic dataset. With tangible ground truth in hand, the package can be used to benchmark and stress-test deconvolution, cell segmentation, and transcript-to-cell assignment methods.
 
 ---
 
