@@ -513,17 +513,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#6-save-outputs" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        6. Save outputs
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#5-customised-data-input" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -559,6 +548,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-save-outputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Save outputs
+      
+    </span>
+  </a>
   
 </li>
       
@@ -1324,11 +1324,15 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <td>Prior distributions and gene parameter table</td>
 </tr>
 <tr>
-<td><code>02a_spatial_patterns_morphology.ipynb</code></td>
+<td><code>02_cell_generation.ipynb</code></td>
+<td>Cell layout pipeline overview</td>
+</tr>
+<tr>
+<td><code>02s_cell_parameter_deep_dive.ipynb</code></td>
 <td>Spatial pattern and nucleus morphology parameters</td>
 </tr>
 <tr>
-<td><code>02b_cell_type_insertion.ipynb</code></td>
+<td><code>02p_prototype_deep_dive.ipynb</code></td>
 <td>Cell-type assignment, continuity/fuzziness, prototype insertion</td>
 </tr>
 <tr>
@@ -1953,75 +1957,6 @@ plt.show()</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=save-md">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="6-save-outputs">6. Save outputs<a class="anchor-link" href="#6-save-outputs">¶</a></h2><p>Three export formats are supported — uncomment the one you need.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=save-cell">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [7]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="CodeMirror cm-s-jupyter">
-<div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-7">
-<div>
-<span class="notice" hidden="">Copied!</span>
-<svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
-<path d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 010 1.5h-1.5a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-1.5a.75.75 0 011.5 0v1.5A1.75 1.75 0 019.25 16h-7.5A1.75 1.75 0 010 14.25v-7.5z" fill="currentColor" fill-rule="evenodd"></path>
-<path d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0114.25 11h-7.5A1.75 1.75 0 015 9.25v-7.5zm1.75-.25a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-7.5a.25.25 0 00-.25-.25h-7.5z" fill="currentColor" fill-rule="evenodd"></path>
-</svg>
-</div>
-</clipboard-copy>
-</div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Simple CSV / Parquet</span>
-<span class="c1"># paths = sim.save_simple("output/simple/", prefix="qs")</span>
-
-<span class="c1"># 10x Xenium format</span>
-<span class="c1"># paths = sim.save_xenium("output/xenium/", prefix="qs", save_boundaries=False)</span>
-
-<span class="c1"># SpatialData (zarr) — requires spatialdata package</span>
-<span class="c1"># sdata = sim.save_spatialdata("output/sim.zarr", overwrite=True)</span>
-
-<span class="nb">print</span><span class="p">(</span><span class="s2">"Uncomment a save call above and set your output path."</span><span class="p">)</span>
-</pre></div>
-<div class="clipboard-copy-txt" id="cell-7"># Simple CSV / Parquet
-# paths = sim.save_simple("output/simple/", prefix="qs")
-
-# 10x Xenium format
-# paths = sim.save_xenium("output/xenium/", prefix="qs", save_boundaries=False)
-
-# SpatialData (zarr) — requires spatialdata package
-# sdata = sim.save_spatialdata("output/sim.zarr", overwrite=True)
-
-print("Uncomment a save call above and set your output path.")</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Uncomment a save call above and set your output path.
-</pre>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
 <div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ee042e10">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
@@ -2069,7 +2004,7 @@ print("Uncomment a save call above and set your output path.")</div>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [8]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-8">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-7">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -2109,7 +2044,7 @@ print("Uncomment a save call above and set your output path.")</div>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"A2 — injected counts  :"</span><span class="p">,</span> <span class="n">sim_A2</span><span class="o">.</span><span class="n">count_array</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span>
       <span class="s2">" | transcripts:"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">sim_A2</span><span class="o">.</span><span class="n">trs_df</span><span class="p">))</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-8"># ── Scenario A: existing count matrix ────────────────────────────────────────
+<div class="clipboard-copy-txt" id="cell-7"># ── Scenario A: existing count matrix ────────────────────────────────────────
 # Simulate a stand-in "real" count matrix (replace with your own data).
 rng = np.random.default_rng(7)
 N_CELLS, N_GENES = 120, 60
@@ -2183,7 +2118,7 @@ A2 — injected counts  : (120, 60)  | transcripts: 21335
 <div class="jp-InputPrompt jp-InputArea-prompt">In [9]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-9">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-8">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -2236,7 +2171,7 @@ A2 — injected counts  : (120, 60)  | transcripts: 21335
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Transcripts placed           : </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">sim_B</span><span class="o">.</span><span class="n">trs_df</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <span class="n">sim_B</span><span class="o">.</span><span class="n">cell_gdf</span><span class="p">[[</span><span class="s2">"cell_id"</span><span class="p">,</span> <span class="s2">"celltype"</span><span class="p">,</span> <span class="s2">"nucleus_area"</span><span class="p">,</span> <span class="s2">"cell_area"</span><span class="p">]]</span><span class="o">.</span><span class="n">head</span><span class="p">()</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-9">from shapely.geometry import Polygon as ShapelyPolygon
+<div class="clipboard-copy-txt" id="cell-8">from shapely.geometry import Polygon as ShapelyPolygon
 
 # ── Scenario B: existing segmentation polygons ───────────────────────────────
 # Build stand-in polygons on a 10×10 grid (replace with your real shapes).
@@ -2360,6 +2295,62 @@ Transcripts placed           : 1,972
 </tbody>
 </table>
 </div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=imk91adi1oj">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="6-save-outputs">6. Save outputs<a class="anchor-link" href="#6-save-outputs">¶</a></h2><p>Three export formats are supported — uncomment the one you need.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=z3ra8qy7349">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="CodeMirror cm-s-jupyter">
+<div class="zeroclipboard-container">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-9">
+<div>
+<span class="notice" hidden="">Copied!</span>
+<svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
+<path d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 010 1.5h-1.5a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-1.5a.75.75 0 011.5 0v1.5A1.75 1.75 0 019.25 16h-7.5A1.75 1.75 0 010 14.25v-7.5z" fill="currentColor" fill-rule="evenodd"></path>
+<path d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0114.25 11h-7.5A1.75 1.75 0 015 9.25v-7.5zm1.75-.25a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-7.5a.25.25 0 00-.25-.25h-7.5z" fill="currentColor" fill-rule="evenodd"></path>
+</svg>
+</div>
+</clipboard-copy>
+</div>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Simple CSV / Parquet</span>
+<span class="c1"># paths = sim.save_simple("output/simple/", prefix="qs")</span>
+
+<span class="c1"># 10x Xenium format</span>
+<span class="c1"># paths = sim.save_xenium("output/xenium/", prefix="qs", save_boundaries=False)</span>
+
+<span class="c1"># SpatialData (zarr) — requires spatialdata package</span>
+<span class="c1"># sdata = sim.save_spatialdata("output/sim.zarr", overwrite=True)</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"Uncomment a save call above and set your output path."</span><span class="p">)</span>
+</pre></div>
+<div class="clipboard-copy-txt" id="cell-9"># Simple CSV / Parquet
+# paths = sim.save_simple("output/simple/", prefix="qs")
+
+# 10x Xenium format
+# paths = sim.save_xenium("output/xenium/", prefix="qs", save_boundaries=False)
+
+# SpatialData (zarr) — requires spatialdata package
+# sdata = sim.save_spatialdata("output/sim.zarr", overwrite=True)
+
+print("Uncomment a save call above and set your output path.")</div>
 </div>
 </div>
 </div>
