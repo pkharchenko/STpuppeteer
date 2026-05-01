@@ -40,6 +40,8 @@ nav:
     - Quick Start: notebooks/00_quickstart.ipynb
     - "Step 1: Gene Expression Parameters": notebooks/01_gene_expression_parameters.ipynb
     - "Step 2: Cell Generation": notebooks/02_cell_generation.ipynb
+    - "Step 2.1: Cell parameter deep diver": notebooks/02s_cell_parameter_deep_dive.ipynb
+    - "Step 2.2: Prototype step-by-step": notebooks/02p_prototype_deep_dive.ipynb
     - "Step 3: Simulate Counts": notebooks/03_simulate_counts.ipynb
     - "Step 4: Simulate Transcripts": notebooks/04_simulate_transcripts.ipynb
     - Configuration: notebooks/05_configuration.ipynb

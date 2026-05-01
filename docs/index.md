@@ -39,21 +39,24 @@ SimulationConfig
 
 ## Installation
 
+First, clone the repo
+
 ```bash
-pip install STpuppeteer
+git clone git@github.com:Jieran-S/STpuppeteer.git
 ```
 
-Or, to install with SpatialData output support:
+Then you can create a workable environment given the recipe file in the repo
 
 ```bash
-pip install "STpuppeteer[spatialdata]"
-```
-
-For a fully reproducible conda environment (recommended for development):
-
-```bash
+cd STpuppeteer
 conda env create -f environment.yml
-conda activate STPuppeteer
+conda activate STpuppeteer
+```
+
+If you would like your output to be spatialdata compatible format, install spatialdata additionally
+
+```bash
+pip install spatialdata
 ```
 
 ---
