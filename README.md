@@ -6,7 +6,7 @@ A Python package for simulating realistic spatial transcriptomics data — usefu
 
 The simulator generates a synthetic tissue section in four stages:
 
-```
+```text
 SimulationConfig
       │
       ▼
@@ -14,7 +14,7 @@ SimulationConfig
                           per gene per cell type using Gamma priors
       │
       ▼
-2. Cell Geometry       — place nuclei via Poisson-disk sampling,
+2. Cell Geometry       — place nuclei on a jittered hex grid,
                           grow log-normal polygons, tile boundaries with Voronoi
       │
       ▼
@@ -27,9 +27,11 @@ SimulationConfig
 ```
 
 **Key design choices:**
+
 - Cell-type-specific marker, housekeeping, and silent gene classes
 - Per-cell size scaling so larger cells receive more transcripts proportionally
-- Per-cell-type leakage probability for realistic cross-boundary contamination
+- Per-cell-type and per-gene leakage probability for realistic cross-boundary contamination
+- Spatial prototype system for inserting structured niches (clusters, rings, chains)
 - Shapely 2.x geometry throughout; no rasterisation
 
 ## Installation
@@ -70,9 +72,9 @@ sim.count_array   # ndarray      — (n_cells × n_genes) count matrix
 sim.trs_df        # DataFrame    — transcript coordinates + metadata
 
 # Save
-sim.save_simple("output/")           # CSV, Parquet, NPY
+sim.save_simple("output/")           # Parquet, NPY, CSV
 sim.save_spatialdata("output.zarr")  # SpatialData/Zarr (requires spatialdata)
-sim.save_xenium("output_xenium/")    # 10x Xenium-compatible format
+sim.save_xenium("output_xenium/")    # 10x Xenium-compatible Parquet format
 ```
 
 See [`examples/example.py`](examples/example.py) for a runnable end-to-end script.
@@ -80,10 +82,10 @@ See [`examples/example.py`](examples/example.py) for a runnable end-to-end scrip
 ## Output summary
 
 | Attribute | Type | Description |
-|---|---|---|
-| `sim.cell_gdf` | GeoDataFrame | Cell polygons, cell type, nucleus area, scale factor |
-| `sim.gpar_df` | DataFrame | Per-gene μ, θ, gene type (marker / housekeeping / silent) |
+| --- | --- | --- |
+| `sim.cell_gdf` | GeoDataFrame | Cell and nucleus polygons, cell type, centroid, area, scale factor |
+| `sim.gpar_df` | DataFrame | Per-gene μ, θ, gene type (marker / housekeeping / silent), gene leakage |
 | `sim.count_array` | ndarray | Count matrix (cells × genes) |
-| `sim.trs_df` | DataFrame | Transcript x/y, cell/gene assignment, leakage flag |
+| `sim.trs_df` | DataFrame | Transcript x/y/z location, cell/gene assignment, leakage and nucleus overlap flags |
 
 For full parameter and API reference see [`REFERENCE.md`](REFERENCE.md).
