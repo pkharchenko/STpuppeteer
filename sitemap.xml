@@ -2,18 +2,38 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
          <loc>https://bdsc-tds.github.io/STPuppeteer/</loc>
-         <lastmod>2026-04-27</lastmod>
+         <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/param_scan/</loc>
-         <lastmod>2026-04-27</lastmod>
+         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/00_quickstart/</loc>
+         <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/prototype_explorer/</loc>
-         <lastmod>2026-04-27</lastmod>
+         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/01_gene_expression_parameters/</loc>
+         <lastmod>2026-05-01</lastmod>
     </url>
     <url>
-         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/simulation_tutorial/</loc>
-         <lastmod>2026-04-27</lastmod>
+         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/02_cell_generation/</loc>
+         <lastmod>2026-05-01</lastmod>
+    </url>
+    <url>
+         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/02p_prototype_deep_dive/</loc>
+         <lastmod>2026-05-01</lastmod>
+    </url>
+    <url>
+         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/02s_cell_parameter_deep_dive/</loc>
+         <lastmod>2026-05-01</lastmod>
+    </url>
+    <url>
+         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/03_simulate_counts/</loc>
+         <lastmod>2026-05-01</lastmod>
+    </url>
+    <url>
+         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/04_simulate_transcripts/</loc>
+         <lastmod>2026-05-01</lastmod>
+    </url>
+    <url>
+         <loc>https://bdsc-tds.github.io/STPuppeteer/notebooks/05_configuration/</loc>
+         <lastmod>2026-05-01</lastmod>
     </url>
 </urlset>
