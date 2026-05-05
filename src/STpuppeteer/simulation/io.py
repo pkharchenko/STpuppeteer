@@ -51,7 +51,9 @@ def save_as_spatialdata(
     points_key_transcripts: str = "transcripts",
     table_key_counts: str = "counts",
     table_key_gene_params: str = "gene_params",
-    add_gene_params_to_var: bool = True,
+    table_key_uns_metadata: str = "simulation_config",
+    uns_metadata: Optional[dict] = None,
+    add_gene_params_to_var: bool = True
 ) -> Any:
     """
     Save simulation results as SpatialData.
@@ -199,6 +201,10 @@ def save_as_spatialdata(
     var = pd.DataFrame(index=gene_ids)
     
     adata = AnnData(X=X, obs=obs, var=var)
+
+    if uns_metadata is not None:
+        adata.uns[table_key_uns_metadata] = uns_metadata
+
     adata = TableModel.parse(
         adata,
         region=shapes_key_cells,

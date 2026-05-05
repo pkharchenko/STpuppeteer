@@ -914,6 +914,7 @@ class SpotlessSimulator:
             trs_df=self.trs_df,
             gpar_df=self.gpar_df,
             count_array=self.count_array,
+            uns_metadata=self.cfg.to_dict(),
             out_path=out_path,
             overwrite=overwrite,
             **kwargs
