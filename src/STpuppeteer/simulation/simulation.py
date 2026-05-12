@@ -39,7 +39,12 @@ from .prototypes import (
     CellLayout
 )
 from .utils import count_prototype_cells, validate_polygon_list
-from .gene_params import generate_gene_parameters, sample_nb_counts
+from .gene_params import (
+    generate_gene_parameters,
+    sample_nb_counts,
+    sample_counts_program_model,
+    build_program_gpar_df,
+)
 from .transcripts import (
     counts_to_transcript_df,
     sample_points_in_polygon,
@@ -135,35 +140,23 @@ class SpotlessSimulator:
     
     def generate_gene_parameters(self, inplace: bool = True) -> Optional[pd.DataFrame]:
         """
-        Generate gene-wise parameters (mu, theta) for all celltypes.
-        
+        Build a gene-parameter summary DataFrame from the loading matrix.
+
         Parameters
         ----------
         inplace : bool
             If True, store result in self.gpar_df and return None.
             If False, return DataFrame without storing.
-            
+
         Returns
         -------
         pd.DataFrame or None
             Gene parameter table if inplace=False
         """
-        gpar_df = generate_gene_parameters(
-            n_genes=self.cfg.n_genes,
-            n_markers=self.cfg.n_markers,
-            marker_mu=self.cfg.marker_mu,
-            marker_cv=self.cfg.marker_cv,
-            hk_mu=self.cfg.hk_mu,
-            hk_cv=self.cfg.hk_cv,
-            silence_mu=self.cfg.silence_mu,
-            silence_cv=self.cfg.silence_cv,
-            theta_alpha=self.cfg.theta_alpha,
-            theta_rate=self.cfg.theta_rate,
-            seed=self.cfg.seed
-        )
-        
+        gpar_df = build_program_gpar_df(self.cfg)
+        gpar_df = self._add_gene_leakage_column(gpar_df)
         if inplace:
-            self.gpar_df = self._add_gene_leakage_column(gpar_df)
+            self.gpar_df = gpar_df
             return None
         return gpar_df
 
@@ -500,19 +493,15 @@ class SpotlessSimulator:
         """
         if self.cell_gdf is None:
             raise RuntimeError("Must run initialize_cells() first")
-        if self.gpar_df is None:
-            raise RuntimeError("Must run generate_gene_parameters() first")
-        
-        count_array = sample_nb_counts(
-            gpar_df=self.gpar_df,
+
+        # Program-based model path (PROGRAM_MODEL_SPEC.md §2.1)
+        rng = np.random.default_rng(self.cfg.seed)
+        count_array = sample_counts_program_model(
             cell_gdf=self.cell_gdf,
-            celltype_col="celltype",
-            scale_col="scale",
-            celltypes=self.cfg.celltype_names,
-            seed=self.cfg.seed, 
-            total_counts=self.cfg.total_counts
+            config=self.cfg,
+            rng=rng,
         )
-        
+
         if inplace:
             self.count_array = count_array
             return None
@@ -825,6 +814,10 @@ class SpotlessSimulator:
             return self.gpar_df["feature_name"].tolist()
         if self._gene_names is not None:
             return self._gene_names
+        # Derive gene names from the program loading specs
+        names = self.cfg.resolve_gene_names()
+        if names:
+            return names
         raise RuntimeError(
             "Gene names are unavailable. Run generate_gene_parameters(), "
             "fit_gene_parameters_from_counts(), or supply gene_names to set_counts()."

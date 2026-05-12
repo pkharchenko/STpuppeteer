@@ -3,6 +3,9 @@ Geometric operations for spatial simulation.
 
 This module handles polygon connectivity, neighbor finding, and spatial
 relationship computations.
+
+
+Complete Archival purpose: #TODO: Is this script still used? Should we delete it? 
 """
 
 from __future__ import annotations
