@@ -210,19 +210,24 @@ class CellTypeSpec:
           a dict by ``SimulationConfig._validate_program_model()``.
 
         Activations must be ≥ 0; zero activations are redundant (warns).
-    program_noise : dict or list
-        Noise SDs for each program (same dict/list convention as
-        ``program_activations``).  Unspecified programs inherit
-        ``noise = 0.1 × activation`` when activation > 0, else 0.
+    program_variability : dict or list
+        Cell-to-cell variability (standard deviation of per-cell activation
+        noise) for each program.  Same dict/list convention as
+        ``program_activations``.  Controls how much individual cells of this
+        type deviate from the mean activation — higher values = more
+        heterogeneous cell population.
+
+        Unspecified programs inherit ``variability = 0.1 × activation``
+        when activation > 0, else 0.
     """
     name: str
     n_cells: Optional[int] = None
     proportion: Optional[float] = None
     program_activations: Union[Dict[str, float], List[float]] = field(default_factory=dict)
-    program_noise: Union[Dict[str, float], List[float]] = field(default_factory=dict)
+    program_variability: Union[Dict[str, float], List[float]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        for attr in ("program_activations", "program_noise"):
+        for attr in ("program_activations", "program_variability"):
             val = getattr(self, attr)
             if isinstance(val, list):
                 for i, v in enumerate(val):
@@ -250,10 +255,10 @@ class CellTypeSpec:
                 )
 
     def _resolve_from_programs(self, programs: list) -> None:
-        """Convert list-form activations/noise to dict using programs declaration order.
+        """Convert list-form activations/variability to dict using programs declaration order.
 
         Called by ``SimulationConfig._validate_program_model()``.
-        Mutates ``self.program_activations`` and/or ``self.program_noise`` in-place.
+        Mutates ``self.program_activations`` and/or ``self.program_variability`` in-place.
         """
         prog_names = [p.name for p in programs]
         D = len(prog_names)
@@ -266,20 +271,23 @@ class CellTypeSpec:
             self.program_activations = {
                 prog_names[i]: float(v) for i, v in enumerate(self.program_activations)
             }
-        if isinstance(self.program_noise, list):
-            if len(self.program_noise) != D:
+        if isinstance(self.program_variability, list):
+            if len(self.program_variability) != D:
                 raise ConfigValidationError(
-                    f"CellTypeSpec '{self.name}' program_noise list length "
-                    f"({len(self.program_noise)}) != number of declared programs ({D})."
+                    f"CellTypeSpec '{self.name}' program_variability list length "
+                    f"({len(self.program_variability)}) != number of declared programs ({D})."
                 )
-            self.program_noise = {
-                prog_names[i]: float(v) for i, v in enumerate(self.program_noise)
+            self.program_variability = {
+                prog_names[i]: float(v) for i, v in enumerate(self.program_variability)
             }
 
     def get_noise_for_program(self, program_name: str) -> float:
-        """Return noise SD for a program, applying the default rule if not set."""
-        if program_name in self.program_noise:
-            return self.program_noise[program_name]
+        """Return per-cell activation variability (SD) for a program.
+
+        Falls back to ``0.1 × activation`` when not explicitly set.
+        """
+        if program_name in self.program_variability:
+            return self.program_variability[program_name]
         activation = self.program_activations.get(program_name, 0.0)
         return 0.1 * activation if activation > 0 else 0.0
 
@@ -400,15 +408,19 @@ class SimulationConfig:
         If set, rescales the sampled count matrix to this total.
     expression_baseline : float
         μ₀: constant added to ``W @ z`` before clipping; sets the
-        expression floor for all genes.
-    dispersion_cv_baseline : float
-        φ₀: coefficient of variation at mean expression μ* = 1.
-    dispersion_slope : float
-        α: exponent of the power-law mean–dispersion curve
-        ``φ = φ₀ · μ*^(−α)``.  0 = constant CV.
-    dispersion_noise : float
+        expression floor for all genes (background expression level).
+    overdispersion_cv : float
+        φ₀: coefficient of variation at unit mean expression (μ* = 1).
+        Higher = noisier data at typical expression levels.
+        ``φ = φ₀ · μ*^(−α)``
+    overdispersion_exponent : float
+        α: exponent of the power-law mean–overdispersion curve.
+        Controls how rapidly noise decreases as expression rises.
+        0 = constant CV across all expression levels; typical values 0.2–0.5.
+    overdispersion_jitter : float
         σ of lognormal multiplicative jitter applied to φ per (cell, gene).
-        0 = no jitter (deterministic φ–μ relationship).
+        Adds gene-to-gene variation in noise beyond the mean–dispersion curve.
+        Default 0 (shot noise from Poisson sampling is sufficient).
     """
 
     # ========== Random Seed ==========
@@ -419,6 +431,9 @@ class SimulationConfig:
     n_cells: int = 100
     continuity: float = 0.2
     fuzziness: float = 0.05
+    # celltype_morphology is intentionally kept at SimulationConfig level (not inside
+    # CellTypeSpec) because it is a global per-celltype override map that applies at
+    # scene-generation time, not a per-cell property.
     celltype_morphology: Dict[str, MorphologySpec] = field(default_factory=dict)
     default_morphology: "MorphologySpec" = field(default_factory=MorphologySpec.default)
 
@@ -435,10 +450,12 @@ class SimulationConfig:
     total_counts: Optional[int] = None
 
     # ========== Dispersion Model ==========
-    expression_baseline: float = 0.1    # μ₀: expression floor added to W @ z
-    dispersion_cv_baseline: float = 0.5  # φ₀: CV at μ* = 1
-    dispersion_slope: float = 0.3        # α: power-law mean–dispersion slope
-    dispersion_noise: float = 0.05       # σ: lognormal jitter on φ
+    expression_baseline: float = 0.1    # μ₀: background expression floor added to W @ z
+    overdispersion_cv: float = 0.5      # φ₀: CV of noise at unit mean expression
+    overdispersion_exponent: float = 0.3  # α: how fast CV drops as expression rises (0 = flat)
+    # Shot noise from Poisson sampling is the primary noise source; overdispersion_jitter
+    # adds extra gene-to-gene variability in noise and should normally be left at 0.
+    overdispersion_jitter: float = 0.0  # σ: lognormal per-gene jitter on φ
 
     def __post_init__(self):
         """Validate and normalize all parameters after initialization."""
@@ -541,11 +558,11 @@ class SimulationConfig:
         if not 0 <= self.fuzziness < 1:
             raise ValueError(f"fuzziness must be in [0, 1), got {self.fuzziness}")
         _validate_positive(self.expression_baseline, "expression_baseline")
-        _validate_positive(self.dispersion_cv_baseline, "dispersion_cv_baseline")
-        if self.dispersion_slope < 0:
-            raise ValueError(f"dispersion_slope must be >= 0, got {self.dispersion_slope}")
-        if self.dispersion_noise < 0:
-            raise ValueError(f"dispersion_noise must be >= 0, got {self.dispersion_noise}")
+        _validate_positive(self.overdispersion_cv, "overdispersion_cv")
+        if self.overdispersion_exponent < 0:
+            raise ValueError(f"overdispersion_exponent must be >= 0, got {self.overdispersion_exponent}")
+        if self.overdispersion_jitter < 0:
+            raise ValueError(f"overdispersion_jitter must be >= 0, got {self.overdispersion_jitter}")
 
     def _derive_n_cells(self) -> None:
         """If all CellTypeSpec have n_cells, derive the total and update self.n_cells."""
@@ -622,7 +639,7 @@ class SimulationConfig:
                         f"CellTypeSpec '{ct_name}' program '{prog_name}': "
                         f"activation must be >= 0, got {activation}."
                     )
-            for prog_name, noise in ct_spec.program_noise.items():
+            for prog_name, noise in ct_spec.program_variability.items():
                 if noise < 0:
                     raise ConfigValidationError(
                         f"CellTypeSpec '{ct_name}' program '{prog_name}': "
@@ -692,9 +709,9 @@ class SimulationConfig:
             f"  Total genes: {self.n_genes}",
             f"  Gene overrides (GeneSpec): {len(self.gene_specs)}",
             f"  Expression baseline (μ₀): {self.expression_baseline}",
-            f"  Dispersion CV baseline (φ₀): {self.dispersion_cv_baseline}",
-            f"  Dispersion slope (α): {self.dispersion_slope}",
-            f"  Dispersion noise (σ): {self.dispersion_noise}",
+            f"  Overdispersion CV (φ₀): {self.overdispersion_cv}",
+            f"  Overdispersion exponent (α): {self.overdispersion_exponent}",
+            f"  Overdispersion jitter (σ): {self.overdispersion_jitter}",
             "",
             "Transcript Behavior:",
             f"  Leakage by celltype: {self.leakage_by_celltype}",
@@ -708,6 +725,60 @@ class SimulationConfig:
             f"SimulationConfig(n_cells={self.n_cells}, "
             f"n_celltype={self.n_celltype}, n_genes={self.n_genes}, "
             f"seed={self.seed})"
+        )
+
+    @classmethod
+    def from_defaults(
+        cls,
+        n_cells: int = 200,
+        n_celltype: int = 3,
+        n_genes_per_program: int = 20,
+        n_hk_genes: int = 50,
+        overlap: float = 0.0,
+        loading_range: Tuple[float, float] = (5.0, 15.0),
+        seed: int = 42,
+    ) -> "SimulationConfig":
+        """Convenience classmethod — delegates to :func:`default_program_config`.
+
+        Creates a ready-to-run ``SimulationConfig`` with one gene program per
+        cell type, optional overlap, and a shared housekeeping program.
+
+        Parameters
+        ----------
+        n_cells : int
+            Total number of cells.
+        n_celltype : int
+            Number of cell types (one program per type + Universal HK program).
+        n_genes_per_program : int
+            Marker genes per program.
+        n_hk_genes : int
+            Housekeeping genes (Universal program, active in all cell types).
+        overlap : float
+            Fraction of each program's genes shared with the adjacent program.
+        loading_range : (float, float)
+            (min, max) loading values for gene–program associations.
+        seed : int
+            Random seed.
+
+        Returns
+        -------
+        SimulationConfig
+
+        Examples
+        --------
+        >>> cfg = SimulationConfig.from_defaults(n_cells=500, n_celltype=4)
+        >>> sim = SpotlessSimulator(cfg)
+        >>> sim.run_full_simulation()
+        """
+        # Lazy import to avoid circular dependency at module level
+        return default_program_config(
+            n_cells=n_cells,
+            n_celltype=n_celltype,
+            n_genes_per_program=n_genes_per_program,
+            n_hk_genes=n_hk_genes,
+            overlap=overlap,
+            loading_range=loading_range,
+            seed=seed,
         )
 
 
@@ -1000,7 +1071,7 @@ def make_celltype_specs(
     program_names: Optional[List[str]] = None,
     # Option A: full activation matrix (n_celltypes × n_programs)
     activation_matrix: Optional[np.ndarray] = None,
-    noise_fraction: float = 0.1,
+    variability_fraction: float = 0.1,
     # Option B: one primary program per cell type (round-robin), rest background
     background_activation: float = 0.05,
     primary_activation: float = 1.0,
@@ -1036,9 +1107,10 @@ def make_celltype_specs(
         than the auto-generated ``"Program_0"``, etc.
     activation_matrix : ndarray of shape (n_celltypes, n_programs), optional
         Option A: explicit per-cell-type activation vectors.
-    noise_fraction : float
-        Noise SD = ``noise_fraction × activation`` for each active program.
-        Applied in both options.
+    variability_fraction : float
+        Per-cell activation variability SD = ``variability_fraction × activation``
+        for each active program.  Controls cell-to-cell heterogeneity within
+        each cell type.  Applied in both options.
     background_activation : float
         Option B: activation for programs that are *not* primary for a cell
         type.  Set to 0 for fully exclusive programs.
@@ -1143,8 +1215,8 @@ def make_celltype_specs(
             for d in range(act_arr.shape[1])
             if act_arr[i, d] != 0.0
         }
-        noise = {
-            prog: float(act) * noise_fraction
+        variability = {
+            prog: float(act) * variability_fraction
             for prog, act in activations.items()
             if act > 0
         }
@@ -1153,11 +1225,10 @@ def make_celltype_specs(
             n_cells=ct_n_cells[i],
             proportion=ct_proportions[i],
             program_activations=activations,
-            program_noise=noise,
+            program_variability=variability,
         )
 
     return specs
-
 
 def default_program_config(
     n_cells: int = 200,
@@ -1223,9 +1294,9 @@ def default_program_config(
         gene_names=gene_names_out,
         cell_type_specs=ct_specs,
         expression_baseline=0.05,
-        dispersion_cv_baseline=0.5,
-        dispersion_slope=0.3,
-        dispersion_noise=0.05,
+        overdispersion_cv=0.5,
+        overdispersion_exponent=0.3,
+        overdispersion_jitter=0.0,
     )
 
 

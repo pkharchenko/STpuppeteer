@@ -40,8 +40,6 @@ from .prototypes import (
 )
 from .utils import count_prototype_cells, validate_polygon_list
 from .gene_params import (
-    generate_gene_parameters,
-    sample_nb_counts,
     sample_counts_program_model,
     build_program_gpar_df,
 )
@@ -54,7 +52,6 @@ from .transcripts import (
     batch_sample_outside_polygons,
 )
 from .io import save_as_spatialdata, save_simulation_simple, load_simulation_simple
-from .formats import save_xenium_format
 
 
 class SpotlessSimulator:
@@ -944,66 +941,7 @@ class SpotlessSimulator:
             out_dir=out_dir,
             prefix=prefix
         )
-    
-    def save_xenium(
-        self,
-        out_dir: str | Path,
-        prefix: str = "simulation",
-        add_qv_score: bool = True,
-        save_boundaries: bool = False,
-        **kwargs
-    ) -> Dict[str, Path]:
-        """
-        Save simulation in 10x Xenium format.
-        
-        Creates files compatible with 10x Xenium analysis software:
-        - transcripts.parquet
-        - cells.parquet
-        - cell_feature_matrix.parquet
-        - gene_metadata.parquet
-        
-        Parameters
-        ----------
-        out_dir : str or Path
-            Output directory
-        prefix : str
-            File prefix (e.g., "simulation" → "simulation_transcripts.parquet")
-        add_qv_score : bool
-            Whether to add quality scores to transcripts (default: True)
-        save_boundaries : bool
-            Whether to save cell boundaries as parquet (default: False)
-        **kwargs
-            Additional arguments passed to save_xenium_format
-            
-        Returns
-        -------
-        dict
-            Paths to saved files
-            
-        Examples
-        --------
-        >>> sim.run_full_simulation()
-        >>> paths = sim.save_xenium("output_dir/")
-        >>> # Creates: output_dir/simulation_transcripts.parquet
-        >>> #          output_dir/simulation_cells.parquet
-        >>> #          output_dir/simulation_cell_feature_matrix.parquet
-        >>> #          output_dir/simulation_gene_metadata.parquet
-        """
-        if self.cell_gdf is None or self.trs_df is None:
-            raise RuntimeError("Simulation not complete. Run run_full_simulation() first.")
-        
-        return save_xenium_format(
-            cell_gdf=self.cell_gdf,
-            trs_df=self.trs_df,
-            gpar_df=self.gpar_df,
-            count_array=self.count_array,
-            out_dir=out_dir,
-            prefix=prefix,
-            add_qv_score=add_qv_score,
-            save_boundaries=save_boundaries,
-            **kwargs
-        )
-    
+
     @staticmethod
     def load_simple(
         in_dir: str | Path,

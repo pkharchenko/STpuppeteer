@@ -37,11 +37,11 @@ cells
 geometry
     Spatial connectivity and polygon operations
 gene_params
-    Gene parameter sampling
+    Gene parameter sampling (program-based LMC model)
 transcripts
     Transcript location sampling
-priors
-    Prior distribution definitions
+_legacy
+    Archived marker/HK/silence NB model (for reference)
 io
     Save/load operations
 """
@@ -60,14 +60,8 @@ from .morphology import (
     generate_nuc_polygons,
     nuclei_to_cells_voronoi,
 )
-from .geometry import (
-    find_polygon_neighbors,
-    select_largest_components,
-    compute_connectivity_stats
-)
+# Legacy geometry — use STpuppeteer.simulation._legacy.geometry directly
 from .gene_params import (
-    generate_gene_parameters,
-    sample_nb_counts,
     fit_gene_parameters_from_counts,
     sample_counts_program_model,
     build_program_gpar_df,
@@ -80,24 +74,13 @@ from .transcripts import (
     sample_points_outside_polygon,
     points_within_polygon
 )
-from .priors import (
-    get_marker_gamma_prior,
-    get_silence_gamma_prior,
-    get_theta_gamma_prior,
-    get_hk_gamma_prior
-)
+# Legacy priors — use STpuppeteer.simulation._legacy.priors directly
 from .io import (
     save_as_spatialdata,
     save_simulation_simple,
     load_simulation_simple
 )
-from .formats import (
-    save_xenium_format,
-    convert_to_xenium_transcripts,
-    convert_to_xenium_cells,
-    XENIUM_TRANSCRIPTS_COLUMNS,
-    XENIUM_CELLS_COLUMNS,
-)
+# Legacy formats — use STpuppeteer.simulation._legacy.formats directly
 from .utils import count_prototype_cells
 
 __all__ = [
@@ -124,37 +107,19 @@ __all__ = [
     "nuclei_to_cells_voronoi",
     "generate_celltypes",
     
-    # Geometry operations
-    "find_polygon_neighbors",
-    "select_largest_components",
-    "compute_connectivity_stats",
-    
     # Gene parameters
-    "generate_gene_parameters",
-    "sample_nb_counts",
     "fit_gene_parameters_from_counts",
-    
+
     # Transcripts
     "counts_to_transcript_df",
     "sample_points_in_polygon",
     "sample_points_outside_polygon",
     "points_within_polygon",
     
-    # Priors
-    "get_marker_gamma_prior",
-    "get_silence_gamma_prior",
-    "get_theta_gamma_prior",
-    "get_hk_gamma_prior",
-    
     # I/O
     "save_as_spatialdata",
     "save_simulation_simple",
     "load_simulation_simple",
-    "save_xenium_format",
-    "convert_to_xenium_transcripts",
-    "convert_to_xenium_cells",
-    "XENIUM_TRANSCRIPTS_COLUMNS",
-    "XENIUM_CELLS_COLUMNS",
     "count_prototype_cells",
 ]
 
