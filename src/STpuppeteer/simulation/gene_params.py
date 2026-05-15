@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from .config import _MU_FLOOR
+from .utils import build_loading_matrix
 
 __all__ = [
     "fit_gene_parameters_from_counts",
@@ -61,49 +62,6 @@ def phi_of_mu(
     return overdispersion_cv * np.power(mu_star, -overdispersion_exponent)
 
 
-def build_loading_matrix(
-    programs: list,
-    gene_names: List[str],
-) -> np.ndarray:
-    """Build the dense loading matrix W of shape (n_genes, n_programs).
-
-    Each ``ProgramSpec`` contributes one column.  Loadings may be specified
-    as a dict ``{gene_name_or_index: value}`` or as a 1-D ndarray aligned
-    with ``gene_names``.
-
-    Parameters
-    ----------
-    programs : list of ProgramSpec
-        Program specifications with ``loading`` dict or array.
-    gene_names : list of str
-        Ordered gene name list (defines row order of W).
-
-    Returns
-    -------
-    ndarray of shape (G, D)
-        Loading matrix where W[g, d] is the loading of gene g on program d.
-    """
-    G = len(gene_names)
-    D = len(programs)
-    gene_idx: Dict[str, int] = {name: i for i, name in enumerate(gene_names)}
-    W = np.zeros((G, D), dtype=float)
-
-    for d, prog in enumerate(programs):
-        loading = prog.loading
-        if isinstance(loading, np.ndarray):
-            n_load = min(len(loading), G)
-            W[:n_load, d] = loading[:n_load]
-        elif isinstance(loading, dict):
-            for gene_id, val in loading.items():
-                if isinstance(gene_id, int):
-                    if 0 <= gene_id < G:
-                        W[gene_id, d] = float(val)
-                else:
-                    idx = gene_idx.get(gene_id)
-                    if idx is not None:
-                        W[idx, d] = float(val)
-    return W
-
 
 def sample_counts_program_model(
     cell_gdf: pd.DataFrame,
@@ -123,6 +81,11 @@ def sample_counts_program_model(
     (iii) phi_{c,g} = phi_0 * (mu*_{c,g})^(-alpha)
     (iv)  lambda_{c,g} ~ Gamma(shape=1/phi^2, scale=mu* * phi^2)
     (v)   Y_{c,g} ~ Poisson(s_c * lambda_{c,g})
+
+    GeneSpec overrides (config.gene_specs) shift the per-gene baseline away from
+    ``expression_baseline`` (``mean_expression`` field) and optionally replace the
+    dispersion CV (``coef_var`` field).  Program-activation contributions are still
+    added on top of the per-gene baseline; only the additive offset changes.
 
     Parameters
     ----------
@@ -148,20 +111,13 @@ def sample_counts_program_model(
     ndarray of shape (n_cells, n_genes)
         Integer count matrix.
     """
-    programs = config.programs
     gene_names = config.resolve_gene_names()
-
     n_cells = len(cell_gdf)
     G = len(gene_names)
-    D = len(programs)
+    D = len(config.programs)
 
     if G == 0 or D == 0:
         return np.zeros((n_cells, G), dtype=dtype)
-
-    prog_to_idx: Dict[str, int] = {p.name: i for i, p in enumerate(programs)}
-
-    # Build loading matrix W (G × D) from ProgramSpec.loading
-    W = build_loading_matrix(programs, gene_names)
 
     celltypes = cell_gdf[celltype_col].to_numpy()
     size_factors = cell_gdf[scale_col].to_numpy(dtype=float)
@@ -169,60 +125,63 @@ def sample_counts_program_model(
     if np.any(size_factors <= 0):
         raise ValueError("All size factors (scale) must be positive.")
 
-    counts = np.zeros((n_cells, G), dtype=dtype)
+    # Map each cell to its celltype row index in the cached A/S matrices
+    ct_names = list(config.cell_type_specs.keys())
+    ct_to_idx: Dict[str, int] = {name: i for i, name in enumerate(ct_names)}
+    # Unknown cell types (not in config) fall back to index 0 (all-zero activation)
+    cell_ct_idx = np.array([ct_to_idx.get(ct, 0) for ct in celltypes])  # (n_cells,)
 
-    for ct_name in np.unique(celltypes):
-        ct_mask = celltypes == ct_name
-        ct_indices = np.where(ct_mask)[0]
-        n_ct = len(ct_indices)
-        s_ct = size_factors[ct_indices]  # (n_ct,)
+    # Step (i): z_c = mu_k + eta_c  (n_cells, D)
+    # Use cached A (K×D) and S (K×D) matrices
+    mu_k = config._A[cell_ct_idx]     # (n_cells, D)
+    sigma_k = config._S[cell_ct_idx]  # (n_cells, D)
+    if np.any(sigma_k > 0):
+        # Sample noise only where sigma > 0; exact 0 for silent dimensions
+        eta = np.where(sigma_k > 0, rng.normal(loc=0.0, scale=np.maximum(sigma_k, 0.0)), 0.0)
+    else:
+        eta = np.zeros_like(mu_k)
+    z_c = mu_k + eta  # (n_cells, D)
 
-        ct_spec = config.cell_type_specs.get(ct_name, None)
-        mu_k = np.zeros(D, dtype=float)
-        sigma_k = np.zeros(D, dtype=float)
+    # Step (ii): mu*_{c,g} = max(mu_0 + W @ z_c.T, epsilon)
+    # Use cached W (G×D) matrix; z_c @ W.T gives (n_cells, G)
+    mu_star = config.expression_baseline + z_c @ config._W.T  # (n_cells, G)
 
-        if ct_spec is not None:
-            for prog_name, activation in ct_spec.program_activations.items():
-                if prog_name in prog_to_idx:
-                    d_idx = prog_to_idx[prog_name]
-                    mu_k[d_idx] = activation
-                    sigma_k[d_idx] = ct_spec.get_noise_for_program(prog_name)
+    # Apply GeneSpec mean_expression overrides: replace per-gene baseline only.
+    # The program-activation contribution (z_c @ W[g,:]) is preserved; only the
+    # additive baseline shifts from expression_baseline to mean_expression.
+    mask_mu = ~np.isnan(config._gene_mu_overrides)
+    if mask_mu.any():
+        mu_star[:, mask_mu] += (
+            config._gene_mu_overrides[mask_mu] - config.expression_baseline
+        )
 
-        # Step (i): z_c = mu_k + eta_c  (n_ct × D)
-        if np.any(sigma_k > 0):
-            eta = rng.normal(loc=0.0, scale=sigma_k[None, :], size=(n_ct, D))
-        else:
-            eta = np.zeros((n_ct, D), dtype=float)
-        z_c = mu_k[None, :] + eta  # (n_ct, D)
+    np.maximum(mu_star, mu_floor, out=mu_star)
 
-        # Step (ii): mu*_{c,g} = max(mu_0 + W @ z_c.T, epsilon)
-        mu_star = config.expression_baseline + z_c @ W.T  # (n_ct, G)
-        np.maximum(mu_star, mu_floor, out=mu_star)
+    # Step (iii): phi_{c,g} with optional multiplicative jitter
+    phi = phi_of_mu(
+        mu_star,
+        config.overdispersion_cv,
+        config.overdispersion_exponent,
+    )  # (n_cells, G)
 
-        # Step (iii): phi_{c,g} with optional multiplicative jitter
-        phi = phi_of_mu(
-            mu_star,
-            config.overdispersion_cv,
-            config.overdispersion_exponent,
-        )  # (n_ct, G)
-        if config.overdispersion_jitter > 0:
-            jitter = rng.lognormal(
-                mean=0.0, sigma=config.overdispersion_jitter, size=phi.shape
-            )
-            phi = np.maximum(phi * jitter, 1e-4)
+    # Apply GeneSpec coef_var overrides (fixed phi for specific genes)
+    mask_phi = ~np.isnan(config._gene_phi_overrides)
+    if mask_phi.any():
+        phi[:, mask_phi] = config._gene_phi_overrides[mask_phi]
 
-        # Step (iv): lambda ~ Gamma(shape=1/phi^2, scale=mu* * phi^2)
-        shape = 1.0 / (phi ** 2)
-        scale = mu_star * (phi ** 2)
-        lam = rng.gamma(shape=shape, scale=scale)  # (n_ct, G)
+    if config.overdispersion_jitter > 0:
+        # Lognormal multiplicative jitter on phi; mean of lognormal = phi
+        phi_jit = rng.lognormal(mean=np.log(phi), sigma=config.overdispersion_jitter)
+        phi = np.maximum(phi_jit, 1e-4)
 
-        # Step (v): Y ~ Poisson(s_c * lambda)
-        lam_scaled = lam * s_ct[:, None]  # (n_ct, G)
-        y = rng.poisson(lam_scaled).astype(dtype, copy=False)
+    # Step (iv): lambda ~ Gamma(shape=1/phi^2, scale=mu* * phi^2)
+    shape = 1.0 / (phi ** 2)
+    scale = mu_star * (phi ** 2)
+    lam = rng.gamma(shape=shape, scale=scale)  # (n_cells, G)
 
-        counts[ct_indices] = y
-
-    return counts
+    # Step (v): Y ~ Poisson(s_c * lambda)
+    lam_scaled = lam * size_factors[:, None]  # (n_cells, G)
+    return rng.poisson(lam_scaled).astype(dtype, copy=False)
 
 
 def build_program_gpar_df(config, mu_floor: float = _MU_FLOOR) -> pd.DataFrame:
@@ -237,6 +196,9 @@ def build_program_gpar_df(config, mu_floor: float = _MU_FLOOR) -> pd.DataFrame:
     -------
     feature_name : str
         Gene identifier.
+    baseline_mu : float
+        Expression baseline (``config.expression_baseline``); same for all genes
+        unless overridden by a ``GeneSpec``.
     primary_program : str
         Name of the program with the largest absolute loading (``"none"`` for
         silent genes).
@@ -244,7 +206,7 @@ def build_program_gpar_df(config, mu_floor: float = _MU_FLOOR) -> pd.DataFrame:
         Loading value onto the primary program.
     program_score : float
         L2 norm of the full loading vector — overall expressivity across programs.
-    deviation_score : float
+    primary_percentage : float
         ``|primary_loading| / program_score`` — how concentrated this gene is
         on its primary program.  1.0 = single-program gene; lower = distributed.
     loading_z_score : float
@@ -252,24 +214,22 @@ def build_program_gpar_df(config, mu_floor: float = _MU_FLOOR) -> pd.DataFrame:
         program.  Measures relative strength within the program.
     loading_{program_name} : float
         One column per declared program showing the raw loading coefficient.
-    {ct}_activation_weight : float
-        Expected contribution of the programs to this gene in cell type *ct*:
+    {ct}_exp_loading : float
+        Expected program-weighted loading for this gene in cell type *ct*:
         ``W[g, :] @ mu_k``.  Positive = cell type up-regulates the gene.
-    {ct}_z_score : float
-        Expected activation of the *primary* program dimension in cell type *ct*
-        (``mu_k[primary_program_dim]``).  Summarises the program-level signal.
-    {ct}_mu : float
+    {ct}_exp_mu : float
         Expected mean expression for this gene in cell type *ct*:
-        ``max(mu_0 + W[g, :] @ mu_k, mu_floor)``.
-    {ct}_phi : float
+        ``max(baseline_mu + W[g, :] @ mu_k, mu_floor)``.
+        GeneSpec ``mean_expression`` replaces the per-gene baseline only;
+        the program activation contribution is still included.
+    {ct}_exp_phi : float
         Expected dispersion at the mean expression:
-        ``phi_0 * mu^(-alpha)``.
+        ``phi_0 * mu^(-alpha)``.  GeneSpec ``coef_var`` replaces phi entirely.
 
     Parameters
     ----------
     config : SimulationConfig
-        Must have ``legacy_gene_model=False`` with valid ``programs``, ``genes``,
-        and ``cell_type_specs``.
+        Must have valid ``programs``, ``gene_specs``, and ``cell_type_specs``.
 
     Returns
     -------
@@ -284,11 +244,10 @@ def build_program_gpar_df(config, mu_floor: float = _MU_FLOOR) -> pd.DataFrame:
     if G == 0:
         return pd.DataFrame(columns=["feature_name", "primary_program"])
 
-    prog_to_idx: Dict[str, int] = {p.name: i for i, p in enumerate(programs)}
     prog_names = [p.name for p in programs]
 
-    # Build loading matrix W (G × D) from ProgramSpec.loading
-    W = build_loading_matrix(programs, gene_names)
+    # Use cached W (G × D) matrix
+    W = config._W
 
     # Primary program: index with highest |loading| per gene
     abs_W = np.abs(W)
@@ -304,14 +263,14 @@ def build_program_gpar_df(config, mu_floor: float = _MU_FLOOR) -> pd.DataFrame:
     # Program score: L2 norm of loading vector
     program_scores = np.linalg.norm(W, axis=1)  # (G,)
 
-    # Deviation score: concentration on primary program
-    deviation_scores = np.where(
+    # How much primary loading dominates
+    primary_percentage = np.where(
         program_scores > 0,
         np.abs(primary_loadings) / (program_scores + 1e-12),
         0.0,
     )
 
-    # Loading z-score: within each program's non-zero loadings
+    # Loading z-score within each program's non-zero loadings
     loading_z_scores = np.zeros(G, dtype=float)
     for d in range(D):
         col = W[:, d]
@@ -325,13 +284,21 @@ def build_program_gpar_df(config, mu_floor: float = _MU_FLOOR) -> pd.DataFrame:
             if std_l > 1e-12:
                 loading_z_scores[genes_to_score] = (col[genes_to_score] - mean_l) / std_l
 
+    # Per-gene baseline: expression_baseline for all genes, overridden by GeneSpec
+    baseline_mu = np.full(G, config.expression_baseline)
+    mask_mu = ~np.isnan(config._gene_mu_overrides)
+    if mask_mu.any():
+        baseline_mu[mask_mu] = config._gene_mu_overrides[mask_mu]
+    mask_phi = ~np.isnan(config._gene_phi_overrides)
+
     # Assemble base rows
     rows: Dict[str, Any] = {
         "feature_name": gene_names,
+        "baseline_mu": baseline_mu,
         "primary_program": primary_prog_names,
         "primary_loading": primary_loadings,
         "program_score": program_scores,
-        "deviation_score": deviation_scores,
+        "primary_percentage": primary_percentage,
         "loading_z_score": loading_z_scores,
     }
 
@@ -339,27 +306,25 @@ def build_program_gpar_df(config, mu_floor: float = _MU_FLOOR) -> pd.DataFrame:
     for d, pn in enumerate(prog_names):
         rows[f"loading_{pn}"] = W[:, d]
 
-    # Per-cell-type expected statistics
-    for ct_name, ct_spec in config.cell_type_specs.items():
-        mu_k = np.zeros(D, dtype=float)
-        for pn, activation in ct_spec.program_activations.items():
-            if pn in prog_to_idx:
-                mu_k[prog_to_idx[pn]] = activation
+    # Per-cell-type expected statistics using cached A (K × D) matrix
+    for k, ct_name in enumerate(config.cell_type_specs.keys()):
+        activation_weight = config._W @ config._A[k]  # (G,) — vectorized
 
-        activation_weight = W @ mu_k  # (G,)
-        expected_mu = np.maximum(
-            config.expression_baseline + activation_weight, mu_floor
-        )
+        # baseline_mu already has per-gene overrides applied
+        expected_mu = np.maximum(baseline_mu + activation_weight, mu_floor)
+
         expected_phi = phi_of_mu(
             expected_mu,
             config.overdispersion_cv,
             config.overdispersion_exponent,
         )
+        # GeneSpec coef_var replaces phi entirely for those genes
+        if mask_phi.any():
+            expected_phi[mask_phi] = config._gene_phi_overrides[mask_phi]
 
-        rows[f"{ct_name}_activation_weight"] = activation_weight
-        rows[f"{ct_name}_z_score"] = mu_k[primary_prog_idx]
-        rows[f"{ct_name}_mu"] = expected_mu
-        rows[f"{ct_name}_phi"] = expected_phi
+        rows[f"{ct_name}_exp_loading"] = activation_weight
+        rows[f"{ct_name}_exp_mu"] = expected_mu
+        rows[f"{ct_name}_exp_phi"] = expected_phi
 
     return pd.DataFrame(rows)
 

@@ -3,8 +3,57 @@ Utility helpers for STpuppeteer simulations.
 """
 
 from __future__ import annotations
-from typing import List
+from typing import Dict, List, Union
+import numpy as np
 from shapely.geometry import Polygon
+
+
+# ─────────────────────────────────────────────────────────────
+# Loading matrix construction
+# ─────────────────────────────────────────────────────────────
+
+def build_loading_matrix(
+    programs: list,
+    gene_names: List[str],
+) -> np.ndarray:
+    """Build the dense loading matrix W of shape (n_genes, n_programs).
+
+    Each ``ProgramSpec`` contributes one column.  Loadings may be specified
+    as a dict ``{gene_name_or_index: value}`` or as a 1-D ndarray aligned
+    with ``gene_names``.
+
+    Parameters
+    ----------
+    programs : list of ProgramSpec
+        Program specifications with ``loading`` dict or array.
+    gene_names : list of str
+        Ordered gene name list (defines row order of W).
+
+    Returns
+    -------
+    ndarray of shape (G, D)
+        Loading matrix where W[g, d] is the loading of gene g on program d.
+    """
+    G = len(gene_names)
+    D = len(programs)
+    gene_idx: Dict[str, int] = {name: i for i, name in enumerate(gene_names)}
+    W = np.zeros((G, D), dtype=float)
+
+    for d, prog in enumerate(programs):
+        loading = prog.loading
+        if isinstance(loading, np.ndarray):
+            n_load = min(len(loading), G)
+            W[:n_load, d] = loading[:n_load]
+        elif isinstance(loading, dict):
+            for gene_id, val in loading.items():
+                if isinstance(gene_id, int):
+                    if 0 <= gene_id < G:
+                        W[gene_id, d] = float(val)
+                else:
+                    idx = gene_idx.get(gene_id)
+                    if idx is not None:
+                        W[idx, d] = float(val)
+    return W
 
 
 # ─────────────────────────────────────────────────────────────

@@ -94,6 +94,68 @@ class ProgramSpec:
     loading: Union[Dict[Union[str, int], float], np.ndarray] = field(default_factory=dict)
     description: str = ""
 
+    @classmethod
+    def from_loading_matrix(
+        cls,
+        W: np.ndarray,
+        program_names: List[str],
+        gene_names: List[str],
+        *,
+        row_is_program: bool = True,
+        descriptions: Optional[List[str]] = None,
+    ) -> List["ProgramSpec"]:
+        """Build a list of ``ProgramSpec`` objects from a dense loading matrix.
+
+        Parameters
+        ----------
+        W : ndarray
+            Loading matrix.  Interpreted as ``(n_programs, n_genes)`` when
+            ``row_is_program=True`` (default), or ``(n_genes, n_programs)``
+            when ``False`` (standard G × D convention — will be transposed).
+        program_names : list of str
+            Program names in row order (after any transposition).
+        gene_names : list of str
+            Gene names in column order.
+        row_is_program : bool
+            ``True`` (default) when rows correspond to programs (n_programs × n_genes).
+            ``False`` when rows correspond to genes (n_genes × n_programs, i.e. G × D).
+        descriptions : list of str, optional
+            Per-program description strings.  Defaults to empty strings.
+
+        Returns
+        -------
+        list of ProgramSpec
+            One ``ProgramSpec`` per row (program) with a sparse ``loading`` dict
+            containing only non-zero entries.
+
+        Examples
+        --------
+        >>> W = np.array([[10.0, 8.5, 0.0], [0.0, 5.0, 7.0]])
+        >>> programs = ProgramSpec.from_loading_matrix(W, ["P0", "P1"], ["g0", "g1", "g2"])
+        """
+        arr = np.asarray(W, dtype=float)
+        if not row_is_program:
+            arr = arr.T  # now (n_programs, n_genes)
+        n_prog, n_genes = arr.shape
+        if len(program_names) != n_prog:
+            raise ValueError(
+                f"program_names length ({len(program_names)}) != matrix rows ({n_prog})"
+            )
+        if len(gene_names) != n_genes:
+            raise ValueError(
+                f"gene_names length ({len(gene_names)}) != matrix columns ({n_genes})"
+            )
+        if descriptions is None:
+            descriptions = [""] * n_prog
+        return [
+            cls(
+                name=program_names[i],
+                loading={gene_names[g]: float(arr[i, g]) for g in range(n_genes) if arr[i, g] != 0.0},
+                description=descriptions[i],
+            )
+            for i in range(n_prog)
+        ]
+
 
 @dataclass
 class GeneSpec:
@@ -102,7 +164,7 @@ class GeneSpec:
     Use only when a specific gene should deviate from the program-model
     prediction — for example, a housekeeping gene that should express at a
     fixed mean regardless of program activation, or a gene with known
-    variance from experimental data.
+     coefficient of variation from experimental data.
 
     Attributes
     ----------
@@ -111,8 +173,8 @@ class GeneSpec:
         positional index.
     mean_expression : float
         Target mean expression (μ override).  Must be > 0.
-    variance : float or None
-        Target variance override.  If None, dispersion is computed from the
+    coef_var : float or None
+        Target coefficient of variation override.  If None, dispersion is computed from the
         program-model curve ``φ = φ₀ · μ^(−α)``.
 
     Examples
@@ -127,7 +189,7 @@ class GeneSpec:
     """
     gene_identifier: Union[str, int]
     mean_expression: float
-    variance: Optional[float] = None
+    coef_var: Optional[float] = None
 
     def __post_init__(self) -> None:
         if self.mean_expression <= 0:
@@ -135,10 +197,10 @@ class GeneSpec:
                 f"GeneSpec '{self.gene_identifier}': mean_expression must be > 0, "
                 f"got {self.mean_expression}"
             )
-        if self.variance is not None and self.variance <= 0:
+        if self.coef_var is not None and self.coef_var <= 0:
             raise ConfigValidationError(
-                f"GeneSpec '{self.gene_identifier}': variance must be > 0 or None, "
-                f"got {self.variance}"
+                f"GeneSpec '{self.gene_identifier}': coef_var must be > 0 or None, "
+                f"got {self.coef_var}"
             )
 
     @classmethod
@@ -146,7 +208,7 @@ class GeneSpec:
         cls,
         identifiers: List[Union[str, int]],
         mean_expression: Union[float, List[float]],
-        variance: Optional[Union[float, List[float]]] = None,
+        coef_var: Optional[Union[float, List[float]]] = None,
     ) -> List["GeneSpec"]:
         """Create a list of GeneSpec objects for a group of genes.
 
@@ -156,8 +218,8 @@ class GeneSpec:
             Gene names or positional indices.
         mean_expression : float or list of float
             Shared mean expression (scalar) or one value per gene.
-        variance : float, list of float, or None
-            Shared variance (scalar), per-gene values, or None (use
+        coef_var : float, list of float, or None
+            Shared coefficient of variates (scalar), per-gene values, or None (use
             dispersion curve for all genes).
 
         Returns
@@ -170,18 +232,18 @@ class GeneSpec:
             if isinstance(mean_expression, (int, float))
             else [float(v) for v in mean_expression]
         )
-        if variance is None or isinstance(variance, (int, float)):
-            vars_: List[Optional[float]] = (
-                [None] * n if variance is None else [float(variance)] * n
+        if coef_var is None or isinstance(coef_var, (int, float)):
+            cvs_: List[Optional[float]] = (
+                [None] * n if coef_var is None else [float(coef_var)] * n
             )
         else:
-            vars_ = [None if v is None else float(v) for v in variance]
-        if len(mus) != n or len(vars_) != n:
+            cvs_ = [None if v is None else float(v) for v in coef_var]
+        if len(mus) != n or len(cvs_) != n:
             raise ValueError(
-                "mean_expression and variance (if list) must have the "
+                "mean_expression and coef_var (if list) must have the "
                 "same length as identifiers."
             )
-        return [cls(g, m, v) for g, m, v in zip(identifiers, mus, vars_)]
+        return [cls(g, m, v) for g, m, v in zip(identifiers, mus, cvs_)]
 
 
 @dataclass
@@ -253,7 +315,7 @@ class CellTypeSpec:
                     f"CellTypeSpec '{self.name}' {attr} must be dict or list, "
                     f"got {type(val).__name__}"
                 )
-
+    # TODO: Should we not converge them into dictionary but all vectorized arrays?
     def _resolve_from_programs(self, programs: list) -> None:
         """Convert list-form activations/variability to dict using programs declaration order.
 
@@ -280,7 +342,7 @@ class CellTypeSpec:
             self.program_variability = {
                 prog_names[i]: float(v) for i, v in enumerate(self.program_variability)
             }
-
+    # NOTE: Is this a reasonable way to default it? Should we keep it
     def get_noise_for_program(self, program_name: str) -> float:
         """Return per-cell activation variability (SD) for a program.
 
@@ -290,6 +352,91 @@ class CellTypeSpec:
             return self.program_variability[program_name]
         activation = self.program_activations.get(program_name, 0.0)
         return 0.1 * activation if activation > 0 else 0.0
+
+    @classmethod
+    def from_activation_matrix(
+        cls,
+        A: np.ndarray,
+        celltype_names: List[str],
+        program_names: List[str],
+        S: Optional[np.ndarray] = None,
+        variability_fraction: float = 0.1,
+        n_cells: Optional[List[int]] = None,
+        proportions: Optional[List[float]] = None,
+    ) -> Dict[str, "CellTypeSpec"]:
+        """Build a ``CellTypeSpec`` dict from activation (and optionally variability) matrices.
+
+        Parameters
+        ----------
+        A : ndarray of shape (n_celltypes, n_programs)
+            Activation matrix.  ``A[k, d]`` is the mean activation of program
+            ``d`` in cell type ``k``.  Entries of 0 are treated as inactive
+            (silently omitted from ``program_activations``).
+        celltype_names : list of str
+            Cell type names in row order.
+        program_names : list of str
+            Program names in column order.
+        S : ndarray of shape (n_celltypes, n_programs), optional
+            Variability (SD) matrix.  If ``None``, defaults to
+            ``variability_fraction * A`` element-wise.
+        variability_fraction : float
+            Used to compute default ``S`` when ``S`` is not provided.
+        n_cells : list of int, optional
+            Absolute cell counts per cell type.  Mutually exclusive with
+            ``proportions``.
+        proportions : list of float, optional
+            Fractional proportions per cell type.  Mutually exclusive with
+            ``n_cells``.
+
+        Returns
+        -------
+        dict of str → CellTypeSpec
+
+        Examples
+        --------
+        >>> A = np.array([[1.0, 0.05], [0.05, 1.0]])
+        >>> specs = CellTypeSpec.from_activation_matrix(A, ["Tumor", "Tcell"], ["TumorP", "TcellP"])
+        """
+        A = np.asarray(A, dtype=float)
+        K, D = A.shape
+        if len(celltype_names) != K:
+            raise ValueError(
+                f"celltype_names length ({len(celltype_names)}) != A rows ({K})"
+            )
+        if len(program_names) != D:
+            raise ValueError(
+                f"program_names length ({len(program_names)}) != A columns ({D})"
+            )
+        if S is None:
+            S_arr = A * variability_fraction
+        else:
+            S_arr = np.asarray(S, dtype=float)
+            if S_arr.shape != (K, D):
+                raise ValueError(f"S must have shape ({K}, {D}), got {S_arr.shape}")
+
+        if n_cells is not None and proportions is not None:
+            raise ValueError("Provide only one of n_cells or proportions, not both.")
+
+        specs: Dict[str, "CellTypeSpec"] = {}
+        for k, ct_name in enumerate(celltype_names):
+            activations = {
+                program_names[d]: float(A[k, d])
+                for d in range(D)
+                if A[k, d] != 0.0
+            }
+            variability = {
+                program_names[d]: float(S_arr[k, d])
+                for d in range(D)
+                if A[k, d] != 0.0
+            }
+            specs[ct_name] = cls(
+                name=ct_name,
+                n_cells=n_cells[k] if n_cells is not None else None,
+                proportion=proportions[k] if proportions is not None else None,
+                program_activations=activations,
+                program_variability=variability,
+            )
+        return specs
 
 
 @dataclass
@@ -431,16 +578,17 @@ class SimulationConfig:
     n_cells: int = 100
     continuity: float = 0.2
     fuzziness: float = 0.05
-    # celltype_morphology is intentionally kept at SimulationConfig level (not inside
-    # CellTypeSpec) because it is a global per-celltype override map that applies at
-    # scene-generation time, not a per-cell property.
+    # Further development: Merge celltype_morphology into CellTypeSpec? (lower priority, future plan)
     celltype_morphology: Dict[str, MorphologySpec] = field(default_factory=dict)
     default_morphology: "MorphologySpec" = field(default_factory=MorphologySpec.default)
 
     # ========== Program-Based Expression Model ==========
+    # TODO: Here. I wonder if we should convert the program_activations and program_variability into both vectorized arrays after they're imported into SimulationConfig, creating two matrix (one called activation matrix, N_ct X N_program, specifying the activation of programs in cell type), another one is the celltype variation matrix, also follow the same celltype and program order, but it's the noise. This matrix will help later calculation in gene_param.py so the algorithm doesn't need to load the dictionary and load the forloop.
+    # TODO: Similar to the rationale below, should we try to direclty create the sparse loading matrix here for vectorized downstream calling? (N_program X N_Gene) 
+    # TODO: To ensure sequences are not messed up, should the config generate slots "program_names" and "celltype_names" where their sequences are what those 3 loading matrices followed?
     programs: List[ProgramSpec] = field(default_factory=list)
     gene_names: Optional[List[str]] = None
-    gene_specs: List[GeneSpec] = field(default_factory=list)
+    gene_specs: Optional[List[GeneSpec]] = field(default_factory=list)
     cell_type_specs: Dict[str, CellTypeSpec] = field(default_factory=dict)
 
     # ========== Transcript Behavior ==========
@@ -453,8 +601,7 @@ class SimulationConfig:
     expression_baseline: float = 0.1    # μ₀: background expression floor added to W @ z
     overdispersion_cv: float = 0.5      # φ₀: CV of noise at unit mean expression
     overdispersion_exponent: float = 0.3  # α: how fast CV drops as expression rises (0 = flat)
-    # Shot noise from Poisson sampling is the primary noise source; overdispersion_jitter
-    # adds extra gene-to-gene variability in noise and should normally be left at 0.
+    # NOTE: overdispersion_jitter adds extra gene-to-gene variability in noise and should normally be left at 0.
     overdispersion_jitter: float = 0.0  # σ: lognormal per-gene jitter on φ
 
     def __post_init__(self):
@@ -463,6 +610,7 @@ class SimulationConfig:
         self._derive_n_cells()
         self._normalize_leakage()
         self._validate_program_model()
+        self._compute_cached_arrays()
 
     # ------------------------------------------------------------------
     # Derived properties
@@ -544,6 +692,69 @@ class SimulationConfig:
     def n_genes(self) -> int:
         """Total number of genes (derived from programs)."""
         return len(self.resolve_gene_names())
+
+    @property
+    def program_names(self) -> List[str]:
+        """Ordered list of program names (canonical ordering for cached matrices)."""
+        return [p.name for p in self.programs]
+
+    # ------------------------------------------------------------------
+    # Cached matrix arrays (pre-computed after validation)
+    # ------------------------------------------------------------------
+
+    def _compute_cached_arrays(self) -> None:
+        """Pre-compute W, A, S matrices and GeneSpec override vectors.
+
+        Called at the end of __post_init__.  Results are stored as private
+        attributes:
+
+        _W : ndarray (G, D)  — gene loading matrix
+        _A : ndarray (K, D)  — celltype activation matrix
+        _S : ndarray (K, D)  — celltype variability matrix
+        _gene_mu_overrides  : ndarray (G,)  — NaN where no GeneSpec override
+        _gene_phi_overrides : ndarray (G,)  — NaN where no GeneSpec override
+        """
+        from .utils import build_loading_matrix
+
+        gene_names = self.resolve_gene_names()
+        G = len(gene_names)
+        D = len(self.programs)
+        K = len(self.cell_type_specs)
+        prog_to_idx: Dict[str, int] = {p.name: i for i, p in enumerate(self.programs)}
+
+        # W: loading matrix (G × D)
+        if D > 0 and G > 0:
+            self._W: np.ndarray = build_loading_matrix(self.programs, gene_names)
+        else:
+            self._W = np.zeros((G, D), dtype=float)
+
+        # A and S: activation and variability matrices (K × D)
+        self._A: np.ndarray = np.zeros((K, D), dtype=float)
+        self._S: np.ndarray = np.zeros((K, D), dtype=float)
+        for k, (ct_name, ct_spec) in enumerate(self.cell_type_specs.items()):
+            for prog_name, act in ct_spec.program_activations.items():
+                if prog_name in prog_to_idx:
+                    d = prog_to_idx[prog_name]
+                    self._A[k, d] = act
+                    self._S[k, d] = ct_spec.get_noise_for_program(prog_name)
+
+        # GeneSpec override vectors (G,) — NaN where no override
+        self._gene_mu_overrides: np.ndarray = np.full(G, np.nan)
+        self._gene_phi_overrides: np.ndarray = np.full(G, np.nan)
+        if self.gene_specs:
+            gene_to_idx: Dict[str, int] = {name: i for i, name in enumerate(gene_names)}
+            for gs in self.gene_specs:
+                gid = gs.gene_identifier
+                if isinstance(gid, str):
+                    idx = gene_to_idx.get(gid)
+                elif isinstance(gid, int) and 0 <= gid < G:
+                    idx = gid
+                else:
+                    idx = None
+                if idx is not None:
+                    self._gene_mu_overrides[idx] = gs.mean_expression
+                    if gs.coef_var is not None:
+                        self._gene_phi_overrides[idx] = gs.coef_var
 
     # ------------------------------------------------------------------
     # Validation
@@ -736,6 +947,9 @@ class SimulationConfig:
         n_hk_genes: int = 50,
         overlap: float = 0.0,
         loading_range: Tuple[float, float] = (5.0, 15.0),
+        alpha: float = 0.5,
+        drift: float = 0.2,
+        activation_scale: float = 1.0,
         seed: int = 42,
     ) -> "SimulationConfig":
         """Convenience classmethod — delegates to :func:`default_program_config`.
@@ -757,6 +971,12 @@ class SimulationConfig:
             Fraction of each program's genes shared with the adjacent program.
         loading_range : (float, float)
             (min, max) loading values for gene–program associations.
+        alpha : float
+            Dirichlet concentration for cell-type activation sampling.
+        drift : float
+            Mixing weight between one-hot anchor and Dirichlet draw ``[0, 1]``.
+        activation_scale : float
+            Scalar multiplier on sampled activation vectors.
         seed : int
             Random seed.
 
@@ -770,7 +990,6 @@ class SimulationConfig:
         >>> sim = SpotlessSimulator(cfg)
         >>> sim.run_full_simulation()
         """
-        # Lazy import to avoid circular dependency at module level
         return default_program_config(
             n_cells=n_cells,
             n_celltype=n_celltype,
@@ -778,6 +997,9 @@ class SimulationConfig:
             n_hk_genes=n_hk_genes,
             overlap=overlap,
             loading_range=loading_range,
+            alpha=alpha,
+            drift=drift,
+            activation_scale=activation_scale,
             seed=seed,
         )
 
@@ -880,14 +1102,24 @@ class PrototypeSceneInstance:
 # Factory functions
 # ---------------------------------------------------------------------------
 
+# TODO: Here I am thinking of changing the way gene programs are constructed if using the helper function
+# Instead of using this complicated forloop to build gene programs. Think about the essential gene program is 
+# just a N_program X N_gene loading matrix. So all the factors are essentially to create such a matrix. 
+# And the overlap is just means that how many percentage of the column of that particular programe (row) can 
+# only have one entries. Find out the most scalable way to construct such a matric, maybe build an diagonal-like
+# matrix first, then for the rest of the columns randomly sample them for overlaps between programs such that 
+# all rows contains n_genes_per_program non-zero entries?
+# Then generate the list of gene programs from the matrix, maybe add a class methods for programSpec to 
+# allow generation of list of programs based on a matrix, program_names and gene_names 
+
 def make_gene_programs(
     n_programs: int,
     n_genes_per_program: Union[int, float, List[int]] = 20,
+    program_names: Optional[List[str]] = None, # row names
+    gene_names: Optional[List[str]] = None,    # col names
     total_genes: Optional[int] = None,
-    gene_names: Optional[List[str]] = None,
     overlap: float = 0.0,
     loading_range: Tuple[float, float] = (5.0, 15.0),
-    program_names: Optional[List[str]] = None,
     n_hk_genes: int = 0,
     hk_loading: float = 5.0,
     seed: Optional[int] = None,
@@ -995,74 +1227,68 @@ def make_gene_programs(
             f"program_names length ({len(program_names)}) must equal n_programs ({n_programs})"
         )
 
-    # Build gene name list and per-program loading dicts
+    # --- Matrix-first construction ---
+    # Establish all marker gene names up front.
+    total_marker_genes = sum(n_per_prog)
     gene_counter = 0
     gene_names_out: List[str] = []
-    prog_loadings: List[Dict[str, float]] = [{} for _ in range(n_programs)]
-    prog_gene_ranges: List[Tuple[int, int]] = []
+    for _ in range(total_marker_genes):
+        gene_names_out.append(gene_names[gene_counter] if gene_names is not None else f"gene_{gene_counter}")
+        gene_counter += 1
 
-    for prog_idx in range(n_programs):
-        start = len(gene_names_out)
-        for _ in range(n_per_prog[prog_idx]):
-            gname = (
-                gene_names[gene_counter]
-                if gene_names is not None
-                else f"gene_{gene_counter}"
-            )
-            loading = float(rng.uniform(loading_range[0], loading_range[1]))
-            prog_loadings[prog_idx][gname] = loading
-            gene_names_out.append(gname)
-            gene_counter += 1
-        prog_gene_ranges.append((start, len(gene_names_out)))
+    # Loading matrix M: shape (n_programs, total_marker_genes).
+    # Block-diagonal primary assignment — vectorized via repeat indexing.
+    M = np.zeros((n_programs, total_marker_genes), dtype=float)
+    gene_prog_idx = np.repeat(np.arange(n_programs), n_per_prog)  # which program owns each gene
+    M[gene_prog_idx, np.arange(total_marker_genes)] = rng.uniform(
+        loading_range[0], loading_range[1], size=total_marker_genes
+    )
 
-    # Overlap: add secondary loadings to adjacent programs (non-cyclic)
+    # Overlap: program i's genes get secondary loadings in program i+1 (non-cyclic).
+    prog_boundaries = np.concatenate([[0], np.cumsum(n_per_prog)])
     if overlap > 0.0 and n_programs > 1:
         for i in range(n_programs - 1):
-            s_i, e_i = prog_gene_ranges[i]
-            prog_i_gene_names = gene_names_out[s_i:e_i]
-            n_shared = max(0, round(len(prog_i_gene_names) * overlap))
+            s_i, e_i = int(prog_boundaries[i]), int(prog_boundaries[i + 1])
+            n_in_block = e_i - s_i
+            n_shared = max(0, round(n_in_block * overlap))
             if n_shared > 0:
-                shared_indices = rng.choice(
-                    len(prog_i_gene_names),
-                    size=min(n_shared, len(prog_i_gene_names)),
-                    replace=False,
+                shared_cols = rng.choice(np.arange(s_i, e_i), size=n_shared, replace=False)
+                M[i + 1, shared_cols] = rng.uniform(
+                    loading_range[0], loading_range[1], size=n_shared
                 )
-                for idx in shared_indices:
-                    sec_loading = float(rng.uniform(loading_range[0], loading_range[1]))
-                    prog_loadings[i + 1][prog_i_gene_names[idx]] = sec_loading
 
-    # Build ProgramSpec objects
-    programs: List[ProgramSpec] = [
-        ProgramSpec(
-            name=program_names[i],
-            loading=prog_loadings[i],
-            description=f"Gene expression program {program_names[i]}",
-        )
-        for i in range(n_programs)
-    ]
+    # Convert matrix rows → ProgramSpec list via class method
+    programs: List[ProgramSpec] = ProgramSpec.from_loading_matrix(
+        W=M,
+        program_names=program_names,
+        gene_names=gene_names_out,
+        row_is_program=True,
+        descriptions=[f"Gene expression program {pn}" for pn in program_names],
+    )
 
-    # Housekeeping genes
+    # Housekeeping genes: appended after marker genes, all loading on "Universal"
     if n_hk_genes > 0:
-        hk_loading_dict: Dict[str, float] = {}
+        hk_gene_names: List[str] = []
         for j in range(n_hk_genes):
-            gname = (
-                gene_names[gene_counter]
-                if gene_names is not None
-                else f"hk_{j}"
-            )
-            hk_loading_dict[gname] = float(hk_loading)
-            gene_names_out.append(gname)
+            hk_gene_names.append(gene_names[gene_counter] if gene_names is not None else f"hk_{j}")
+            gene_names_out.append(hk_gene_names[-1])
             gene_counter += 1
-        programs.append(
-            ProgramSpec(
-                name="Universal",
-                loading=hk_loading_dict,
-                description="Shared housekeeping program",
-            )
-        )
+        programs.append(ProgramSpec(
+            name="Universal",
+            loading={gn: float(hk_loading) for gn in hk_gene_names},
+            description="Shared housekeeping program",
+        ))
 
     return programs, gene_names_out
 
+# TODO: Similarly here, instead of creating individual celltype Specs, think about this as creating the activation and variation matrices first, 
+# then convert it into a list of celltype_Specs. 
+# Ask them to pass both activation and variation matrices, those matrices input should be added to the class methods in CellTypeSpec to allow them
+# to use this as input to generate list of cell types
+# I don't like this one-primary-program-per-cell-type kind of lazy initialization. Essentially this helper function is to create the two matrices
+# We should have some parameters to easily define how many mainly activated program per cell type, 
+# and how similar should each cell type be. This should be a parameter that once increases, cell types are more and more similar to each other, meaning that there are more overlap in their mainly activated cell types or their overlapping cell type activation are more similar to each other. 
+# Can you find a parameter like that? 
 
 def make_celltype_specs(
     cell_types: List[str],
@@ -1072,23 +1298,35 @@ def make_celltype_specs(
     # Option A: full activation matrix (n_celltypes × n_programs)
     activation_matrix: Optional[np.ndarray] = None,
     variability_fraction: float = 0.1,
-    # Option B: one primary program per cell type (round-robin), rest background
-    background_activation: float = 0.05,
-    primary_activation: float = 1.0,
+    # Option B: anchor-plus-Dirichlet sampler
+    alpha: float = 0.5,
+    drift: float = 0.2,
+    activation_scale: float = 1.0,
+    suppression_threshold: float = 0.05,
     seed: Optional[int] = None,
 ) -> Dict[str, CellTypeSpec]:
     """Build a ``CellTypeSpec`` dict for multiple cell types.
 
     Two ways to specify how cell types activate gene programs:
 
-    **Option A — activation matrix:**  Pass an ``activation_matrix`` of
-    shape ``(n_celltypes, n_programs)``.  Row *i* gives the activation
+    **Option A — activation matrix:**  Pass an explicit ``activation_matrix``
+    of shape ``(n_celltypes, n_programs)``.  Row *i* gives the activation
     vector for cell type ``cell_types[i]``.
 
-    **Option B — structured specification (default):**  Cell type *i* is
-    assigned as the primary activator of program ``i % n_programs``
-    (round-robin) with ``primary_activation``; all other programs get
-    ``background_activation``.  Requires ``program_names``.
+    **Option B — anchor-plus-Dirichlet sampler (default):**  For each cell
+    type *i*, start from a one-hot anchor at program ``i % n_programs`` and
+    mix in a Dirichlet draw:
+
+    .. code-block:: text
+
+        anchor_i = e_{i % n_programs}       # one-hot
+        d_i ~ Dirichlet(alpha * ones(n_programs))
+        a_i = (1 - drift) * anchor_i + drift * d_i
+        a_i = activation_scale * a_i
+        a_i[a_i < suppression_threshold] = 0
+
+    ``drift=0`` reproduces the pure round-robin baseline; ``drift=1`` is a
+    pure Dirichlet draw with no guaranteed dominant program.
 
     Parameters
     ----------
@@ -1098,26 +1336,27 @@ def make_celltype_specs(
         Absolute cell counts.  Single int = same count for all cell types;
         list = per-type counts.  Mutually exclusive with ``proportions``.
     proportions : float or list of float, optional
-        Fractional proportions.  Single float = same proportion for all
-        (will be normalised to sum to 1); list = per-type fractions.
-        Mutually exclusive with ``n_cells``.
+        Fractional proportions normalised to sum to 1.  Mutually exclusive
+        with ``n_cells``.
     program_names : list of str, optional
-        Ordered program names used in Option B.  Required when
-        ``activation_matrix`` is not provided and programs have names other
-        than the auto-generated ``"Program_0"``, etc.
+        Ordered program names.  Required for Option B.
     activation_matrix : ndarray of shape (n_celltypes, n_programs), optional
         Option A: explicit per-cell-type activation vectors.
     variability_fraction : float
         Per-cell activation variability SD = ``variability_fraction × activation``
-        for each active program.  Controls cell-to-cell heterogeneity within
-        each cell type.  Applied in both options.
-    background_activation : float
-        Option B: activation for programs that are *not* primary for a cell
-        type.  Set to 0 for fully exclusive programs.
-    primary_activation : float
-        Option B: activation for the primary program of each cell type.
+        for each active program.  Applied in both options.
+    alpha : float
+        Dirichlet concentration for Option B perturbation.  Small (e.g. 0.1)
+        → spiked; large (e.g. 5.0) → diffuse.
+    drift : float
+        Mixing weight between anchor and Dirichlet draw ``[0, 1]``.
+        ``0.0`` = pure one-hot anchor; ``1.0`` = pure Dirichlet.
+    activation_scale : float
+        Scalar multiplier on the final activation vector.
+    suppression_threshold : float
+        Zero out activations below this value after scaling.
     seed : int, optional
-        Reserved for future stochastic extensions.
+        Random seed for Option B sampling.
 
     Returns
     -------
@@ -1125,18 +1364,19 @@ def make_celltype_specs(
 
     Examples
     --------
-    Equal proportions, round-robin programs:
+    Anchor-plus-Dirichlet with moderate drift:
 
     >>> programs, gene_names = make_gene_programs(n_programs=3, n_genes_per_program=20)
     >>> ct_specs = make_celltype_specs(
     ...     cell_types=["ct_0", "ct_1", "ct_2"],
     ...     proportions=[1/3, 1/3, 1/3],
     ...     program_names=[p.name for p in programs],
+    ...     alpha=0.5, drift=0.2,
     ... )
 
-    Explicit cell counts + activation matrix:
+    Explicit activation matrix (Option A):
 
-    >>> A = np.array([[1.0, 0.05], [0.05, 1.0]])  # 2 cell types × 2 programs
+    >>> A = np.array([[1.0, 0.05], [0.05, 1.0]])
     >>> ct_specs = make_celltype_specs(
     ...     cell_types=["Tumor", "Tcell"],
     ...     n_cells=[200, 100],
@@ -1149,6 +1389,8 @@ def make_celltype_specs(
         raise ValueError("cell_types must be non-empty.")
     if n_cells is not None and proportions is not None:
         raise ValueError("Provide only one of n_cells or proportions, not both.")
+    if not 0.0 <= drift <= 1.0:
+        raise ValueError(f"drift must be in [0, 1], got {drift}")
 
     # Resolve per-type cell counts / proportions
     ct_n_cells: List[Optional[int]] = [None] * n_ct
@@ -1180,6 +1422,7 @@ def make_celltype_specs(
 
     # Resolve activation matrix
     if activation_matrix is not None:
+        # Option A: use provided matrix directly
         act_arr = np.asarray(activation_matrix, dtype=float)
         if act_arr.shape[0] != n_ct:
             raise ValueError(
@@ -1197,38 +1440,35 @@ def make_celltype_specs(
                 )
             prog_names_used = program_names
     else:
-        # Option B: round-robin primary program assignment
+        # Option B: anchor-plus-Dirichlet sampler
         if program_names is None:
             raise ValueError(
                 "program_names is required when activation_matrix is not provided."
             )
         prog_names_used = program_names
         n_prog = len(program_names)
-        act_arr = np.full((n_ct, n_prog), background_activation)
-        for i in range(n_ct):
-            act_arr[i, i % n_prog] = primary_activation
+        rng_b = np.random.default_rng(seed)
 
-    specs: Dict[str, CellTypeSpec] = {}
-    for i, ct_name in enumerate(cell_types):
-        activations = {
-            prog_names_used[d]: float(act_arr[i, d])
-            for d in range(act_arr.shape[1])
-            if act_arr[i, d] != 0.0
-        }
-        variability = {
-            prog: float(act) * variability_fraction
-            for prog, act in activations.items()
-            if act > 0
-        }
-        specs[ct_name] = CellTypeSpec(
-            name=ct_name,
-            n_cells=ct_n_cells[i],
-            proportion=ct_proportions[i],
-            program_activations=activations,
-            program_variability=variability,
-        )
+        # One-hot anchor matrix: (n_ct, n_prog) — row i has 1 at i % n_prog
+        anchor = np.zeros((n_ct, n_prog), dtype=float)
+        anchor[np.arange(n_ct), np.arange(n_ct) % n_prog] = 1.0
 
-    return specs
+        # Dirichlet draws: (n_ct, n_prog)
+        dirichlet_draws = rng_b.dirichlet(alpha * np.ones(n_prog), size=n_ct)
+
+        # Mix anchor and Dirichlet, then scale and suppress
+        act_arr = ((1.0 - drift) * anchor + drift * dirichlet_draws) * activation_scale
+        act_arr[act_arr < suppression_threshold] = 0.0
+
+    # Delegate to CellTypeSpec class method for the final construction
+    return CellTypeSpec.from_activation_matrix(
+        A=act_arr,
+        celltype_names=cell_types,
+        program_names=prog_names_used,
+        variability_fraction=variability_fraction,
+        n_cells=ct_n_cells if any(v is not None for v in ct_n_cells) else None,
+        proportions=ct_proportions if any(v is not None for v in ct_proportions) else None,
+    )
 
 def default_program_config(
     n_cells: int = 200,
@@ -1237,6 +1477,9 @@ def default_program_config(
     n_hk_genes: int = 50,
     overlap: float = 0.0,
     loading_range: Tuple[float, float] = (5.0, 15.0),
+    alpha: float = 0.5,
+    drift: float = 0.2,
+    activation_scale: float = 1.0,
     seed: int = 42,
 ) -> "SimulationConfig":
     """Create a ready-to-run ``SimulationConfig`` using the program-based gene model.
@@ -1256,6 +1499,14 @@ def default_program_config(
         adjacent program.
     loading_range : (float, float)
         (min, max) loading values for gene–program associations.
+    alpha : float
+        Dirichlet concentration for cell-type activation sampling.
+        Small → spiked (exclusive); large → diffuse (mixed).
+    drift : float
+        Mixing weight between the one-hot anchor and the Dirichlet draw
+        ``[0, 1]``.  ``0.0`` = pure round-robin; ``1.0`` = pure Dirichlet.
+    activation_scale : float
+        Scalar multiplier on sampled activation vectors.
     seed : int
         Random seed.
 
@@ -1285,6 +1536,10 @@ def default_program_config(
         cell_types=cell_type_names,
         proportions=[1.0 / n_celltype] * n_celltype,
         program_names=prog_names,
+        alpha=alpha,
+        drift=drift,
+        activation_scale=activation_scale,
+        seed=seed,
     )
 
     return SimulationConfig(
