@@ -315,7 +315,6 @@ class CellTypeSpec:
                     f"CellTypeSpec '{self.name}' {attr} must be dict or list, "
                     f"got {type(val).__name__}"
                 )
-    # TODO: Should we not converge them into dictionary but all vectorized arrays?
     def _resolve_from_programs(self, programs: list) -> None:
         """Convert list-form activations/variability to dict using programs declaration order.
 
@@ -583,9 +582,6 @@ class SimulationConfig:
     default_morphology: "MorphologySpec" = field(default_factory=MorphologySpec.default)
 
     # ========== Program-Based Expression Model ==========
-    # TODO: Here. I wonder if we should convert the program_activations and program_variability into both vectorized arrays after they're imported into SimulationConfig, creating two matrix (one called activation matrix, N_ct X N_program, specifying the activation of programs in cell type), another one is the celltype variation matrix, also follow the same celltype and program order, but it's the noise. This matrix will help later calculation in gene_param.py so the algorithm doesn't need to load the dictionary and load the forloop.
-    # TODO: Similar to the rationale below, should we try to direclty create the sparse loading matrix here for vectorized downstream calling? (N_program X N_Gene) 
-    # TODO: To ensure sequences are not messed up, should the config generate slots "program_names" and "celltype_names" where their sequences are what those 3 loading matrices followed?
     programs: List[ProgramSpec] = field(default_factory=list)
     gene_names: Optional[List[str]] = None
     gene_specs: Optional[List[GeneSpec]] = field(default_factory=list)
@@ -1101,16 +1097,6 @@ class PrototypeSceneInstance:
 # ---------------------------------------------------------------------------
 # Factory functions
 # ---------------------------------------------------------------------------
-
-# TODO: Here I am thinking of changing the way gene programs are constructed if using the helper function
-# Instead of using this complicated forloop to build gene programs. Think about the essential gene program is 
-# just a N_program X N_gene loading matrix. So all the factors are essentially to create such a matrix. 
-# And the overlap is just means that how many percentage of the column of that particular programe (row) can 
-# only have one entries. Find out the most scalable way to construct such a matric, maybe build an diagonal-like
-# matrix first, then for the rest of the columns randomly sample them for overlaps between programs such that 
-# all rows contains n_genes_per_program non-zero entries?
-# Then generate the list of gene programs from the matrix, maybe add a class methods for programSpec to 
-# allow generation of list of programs based on a matrix, program_names and gene_names 
 
 def make_gene_programs(
     n_programs: int,
