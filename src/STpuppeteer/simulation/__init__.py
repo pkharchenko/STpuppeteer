@@ -69,6 +69,7 @@ from .gene_params import (
     phi_of_mu,
 )
 from .transcripts import (
+    classify_leakage,
     counts_to_transcript_df,
     sample_points_in_polygon,
     sample_points_outside_polygon,
@@ -111,6 +112,7 @@ __all__ = [
     "fit_gene_parameters_from_counts",
 
     # Transcripts
+    "classify_leakage",
     "counts_to_transcript_df",
     "sample_points_in_polygon",
     "sample_points_outside_polygon",

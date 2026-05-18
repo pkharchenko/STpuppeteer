@@ -44,6 +44,7 @@ from .gene_params import (
     build_program_gpar_df,
 )
 from .transcripts import (
+    classify_leakage,
     counts_to_transcript_df,
     sample_points_in_polygon,
     sample_points_outside_polygon,
@@ -582,21 +583,10 @@ class SpotlessSimulator:
         z = rng.uniform(0, 1, size=n_tr)
 
         # ── Phase 1: vectorised leak assignment ────────────────────────────
-        # Per-gene leakage from gpar_df["gene_leakage"]
-        if self.gpar_df is not None and "gene_leakage" in self.gpar_df.columns:
-            gene_leak_series = self.gpar_df.set_index("feature_name")["gene_leakage"]
-            p_gene_arr = trs_df["feature_name"].map(gene_leak_series).fillna(0.0).values.astype(float)
-        else:
-            p_gene_arr = np.zeros(n_tr, dtype=float)
-
-        # Per-transcript celltype leakage from cell_gdf["leakage_percentage"]
-        p_ct_arr = trs_df["cell_id"].map(lut["leakage_percentage"]).fillna(0.0).values.astype(float)
-
-        # Union rule: p_eff = 1 - (1-p_ct)(1-p_gene)
-        p_eff_arr = 1.0 - (1.0 - p_ct_arr) * (1.0 - p_gene_arr)
-
-        # Bernoulli draw for ALL transcripts at once
-        is_leaked_all = rng.random(n_tr) < p_eff_arr
+        # Per-transcript Bernoulli via the union rule. See
+        # transcripts.classify_leakage for the math; we forward cell_gdf
+        # (carries leakage_percentage) and gpar_df (carries gene_leakage).
+        is_leaked_all = classify_leakage(trs_df, self.cell_gdf, self.gpar_df, rng)
 
         # ── Phase 2: per-cell counts + geometry lists ──────────────────────
         group_indices = trs_df.groupby("cell_id", sort=False).indices

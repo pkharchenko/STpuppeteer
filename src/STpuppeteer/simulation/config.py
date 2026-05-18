@@ -999,6 +999,192 @@ class SimulationConfig:
             seed=seed,
         )
 
+    # ------------------------------------------------------------------
+    # Dict / YAML loaders
+    #
+    # Two construction styles are supported (mutually exclusive):
+    #
+    # 1. **Explicit** — the caller knows its program and cell-type names.
+    #    Provide both ``programs`` (list of program dicts) and
+    #    ``cell_type_specs`` (dict of celltype name → spec dict). Used by
+    #    xeSim, where types come from the bundle annotation.
+    #
+    # 2. **Shorthand** — provide scalar ``n_celltype``, ``n_programs``,
+    #    ``n_genes_per_program``, ``n_hk_genes``, ``overlap``,
+    #    ``loading_range``, ``alpha``, ``drift``, ``activation_scale``,
+    #    ``celltype_proportion``. Cell types auto-named ``ct_0, ct_1, …``;
+    #    programs built via ``make_gene_programs`` + ``make_celltype_specs``.
+    #    Used by the st-qc-simulation-benchmark for procedural sweeps.
+    #
+    # Dispatch: presence of either ``programs`` or ``cell_type_specs`` in
+    # the dict switches to explicit; otherwise shorthand.
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "SimulationConfig":
+        """Construct a SimulationConfig from a flat dict.
+
+        See the class-level "Dict / YAML loaders" note above for the two
+        styles. Keys other than the shorthand / explicit ones are passed
+        straight to ``__init__`` (e.g. ``n_cells``, ``seed``, ``canvas_size``,
+        ``continuity``, ``fuzziness``, ``leakage_by_celltype``,
+        ``leakage_by_gene``, ``leak_dist_factor``, ``total_counts``,
+        ``expression_baseline``, ``overdispersion_cv``,
+        ``overdispersion_exponent``, ``overdispersion_jitter``,
+        ``gene_names``).
+
+        Parameters
+        ----------
+        d : dict
+            Flat configuration dictionary (no nested ``simulation:`` block;
+            use :meth:`from_yaml` for that).
+
+        Returns
+        -------
+        SimulationConfig
+        """
+        d = dict(d)  # local copy; we mutate via .pop()
+
+        # Convert optional gene_specs entries if present (works for either style).
+        if "gene_specs" in d and d["gene_specs"] is not None:
+            d["gene_specs"] = [_genespec_from_dict(g) for g in d["gene_specs"]]
+
+        has_explicit = ("cell_type_specs" in d) or ("programs" in d)
+        if has_explicit:
+            # Explicit style: both keys must be present so the cell-type → program
+            # references resolve cleanly. Helpful error rather than silent partial build.
+            if "programs" not in d:
+                raise ConfigValidationError(
+                    "Explicit config style requires both 'programs' and "
+                    "'cell_type_specs'; 'programs' is missing."
+                )
+            if "cell_type_specs" not in d:
+                raise ConfigValidationError(
+                    "Explicit config style requires both 'programs' and "
+                    "'cell_type_specs'; 'cell_type_specs' is missing."
+                )
+            programs = [_program_from_dict(p) for p in d.pop("programs")]
+            ct_specs_raw = d.pop("cell_type_specs")
+            ct_specs = {
+                name: _celltype_from_dict(name, spec)
+                for name, spec in ct_specs_raw.items()
+            }
+            return cls(programs=programs, cell_type_specs=ct_specs, **d)
+
+        # Shorthand style: peel the shorthand-only keys and build via the helpers.
+        # Defaults match st-qc-simulation-benchmark/simulation/run_simulation.py.
+        n_celltype = int(d.pop("n_celltype", 2))
+        n_programs = int(d.pop("n_programs", n_celltype))
+        n_genes_per_program = int(d.pop("n_genes_per_program", 50))
+        n_hk_genes = int(d.pop("n_hk_genes", 50))
+        overlap = float(d.pop("overlap", 0.0))
+        loading_range = tuple(d.pop("loading_range", [5.0, 15.0]))
+        alpha = float(d.pop("alpha", 0.5))
+        drift = float(d.pop("drift", 0.2))
+        activation_scale = float(d.pop("activation_scale", 1.0))
+        celltype_proportion = d.pop("celltype_proportion", None)
+        # Read 'seed' for helper RNG; do not pop — __init__ also needs it.
+        seed = d.get("seed", 42)
+
+        programs, gene_names = make_gene_programs(
+            n_programs=n_programs,
+            n_genes_per_program=n_genes_per_program,
+            n_hk_genes=n_hk_genes,
+            overlap=overlap,
+            loading_range=loading_range,
+            seed=seed,
+        )
+        cell_type_names = [f"ct_{i}" for i in range(n_celltype)]
+        proportions = (
+            celltype_proportion
+            if celltype_proportion is not None
+            else [1.0 / n_celltype] * n_celltype
+        )
+        ct_specs = make_celltype_specs(
+            cell_types=cell_type_names,
+            proportions=proportions,
+            program_names=[p.name for p in programs],
+            alpha=alpha,
+            drift=drift,
+            activation_scale=activation_scale,
+            seed=seed,
+        )
+        return cls(
+            programs=programs,
+            gene_names=gene_names,
+            cell_type_specs=ct_specs,
+            **d,
+        )
+
+    @classmethod
+    def from_yaml(cls, path: "str | Path") -> "SimulationConfig":
+        """Load a SimulationConfig from a YAML file.
+
+        Accepts either a flat document (top-level keys are configuration
+        fields) or one wrapped in a top-level ``simulation:`` block — the
+        latter matches the st-qc-simulation-benchmark schema so the same
+        YAML can drive both standalone benchmark runs and embedded use.
+
+        Requires PyYAML to be installed.
+        """
+        try:
+            import yaml
+        except ImportError as e:  # pragma: no cover
+            raise ImportError(
+                "SimulationConfig.from_yaml requires PyYAML. "
+                "Install with `pip install pyyaml`."
+            ) from e
+        from pathlib import Path as _Path
+        with open(_Path(path)) as f:
+            doc = yaml.safe_load(f)
+        # Allow either flat or {'simulation': {...}} wrapping. The latter
+        # is the benchmark's schema; treat the inner block as the config.
+        if isinstance(doc, dict) and "simulation" in doc and isinstance(doc["simulation"], dict):
+            doc = doc["simulation"]
+        return cls.from_dict(doc)
+
+
+# ---------------------------------------------------------------------------
+# Dict → dataclass helpers (used by SimulationConfig.from_dict)
+# ---------------------------------------------------------------------------
+
+
+def _program_from_dict(d: Dict[str, Any]) -> "ProgramSpec":
+    """Build a ProgramSpec from a YAML/dict entry.
+
+    Expected shape: ``{"name": str, "loading": dict[str|int, float],
+    "description": str (optional)}``.
+    """
+    return ProgramSpec(
+        name=d["name"],
+        loading=d.get("loading", {}),
+        description=d.get("description", ""),
+    )
+
+
+def _celltype_from_dict(name: str, d: Dict[str, Any]) -> "CellTypeSpec":
+    """Build a CellTypeSpec from a YAML/dict entry keyed by cell-type name.
+
+    Expected shape: ``{"n_cells": int|None, "proportion": float|None,
+    "program_activations": dict[str, float], "program_variability": dict[str, float]}``.
+    """
+    return CellTypeSpec(
+        name=name,
+        n_cells=d.get("n_cells"),
+        proportion=d.get("proportion"),
+        program_activations=d.get("program_activations", {}),
+        program_variability=d.get("program_variability", {}),
+    )
+
+
+def _genespec_from_dict(d: Dict[str, Any]) -> "GeneSpec":
+    """Build a GeneSpec (per-gene mu/CV override) from a YAML/dict entry."""
+    return GeneSpec(
+        gene_identifier=d["gene_identifier"],
+        mean_expression=float(d["mean_expression"]),
+        coef_var=float(d["coef_var"]) if d.get("coef_var") is not None else None,
+    )
+
 
 # ---------------------------------------------------------------------------
 # Prototype structures (unchanged)

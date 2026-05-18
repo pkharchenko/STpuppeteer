@@ -4,6 +4,69 @@ import geopandas as gpd
 from shapely.geometry import Point
 import shapely
 
+
+def classify_leakage(
+    trs_df: pd.DataFrame,
+    cell_gdf: pd.DataFrame,
+    gpar_df: "pd.DataFrame | None",
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Per-transcript Bernoulli leak indicator using STpuppeteer's union rule.
+
+    For each transcript, the effective leak probability is
+
+        p_eff = 1 - (1 - p_celltype) * (1 - p_gene)
+
+    where ``p_celltype`` is read from ``cell_gdf["leakage_percentage"]``
+    (indexed by ``cell_id``) and ``p_gene`` from ``gpar_df["gene_leakage"]``
+    (indexed by ``feature_name``). Missing entries default to 0.
+
+    This is the vectorised implementation that previously lived inline in
+    :meth:`SpotlessSimulator.simulate_transcript_locations`; extracted here
+    so consumers using STpuppeteer for emission decisions only (e.g. xeSim
+    integration via ``emission_stpuppeteer``) can call the same logic
+    without going through the full simulator pipeline.
+
+    Parameters
+    ----------
+    trs_df : pd.DataFrame
+        Long transcript table with at least ``cell_id`` and ``feature_name``
+        columns (output of :func:`counts_to_transcript_df`).
+    cell_gdf : pd.DataFrame
+        Per-cell table with ``cell_id`` and ``leakage_percentage`` columns.
+    gpar_df : pd.DataFrame or None
+        Gene-parameter table with ``feature_name`` and ``gene_leakage``
+        columns. Pass ``None`` to disable the per-gene contribution
+        (equivalent to ``gene_leakage = 0`` for every gene).
+    rng : np.random.Generator
+        NumPy random generator (use ``np.random.default_rng(seed)``).
+
+    Returns
+    -------
+    np.ndarray of shape (len(trs_df),), dtype bool
+        ``True`` where the transcript leaked.
+    """
+    n_tr = len(trs_df)
+    if n_tr == 0:
+        return np.zeros(0, dtype=bool)
+
+    # Per-gene leakage from gpar_df["gene_leakage"]; default to 0 when
+    # gpar_df is not provided or doesn't carry the column.
+    if gpar_df is not None and "gene_leakage" in gpar_df.columns:
+        gene_leak_series = gpar_df.set_index("feature_name")["gene_leakage"]
+        p_gene = trs_df["feature_name"].map(gene_leak_series).fillna(0.0).values.astype(float)
+    else:
+        p_gene = np.zeros(n_tr, dtype=float)
+
+    # Per-transcript celltype leakage from cell_gdf["leakage_percentage"].
+    leak_series = cell_gdf.set_index("cell_id")["leakage_percentage"]
+    p_ct = trs_df["cell_id"].map(leak_series).fillna(0.0).values.astype(float)
+
+    # Union rule + single Bernoulli draw for the whole table.
+    p_eff = 1.0 - (1.0 - p_ct) * (1.0 - p_gene)
+    return rng.random(n_tr) < p_eff
+
+
 def counts_to_transcript_df(counts, cell_ids, gene_ids, prefix="tr_"):
     counts = np.asarray(counts)
     ci, gi = np.nonzero(counts)
